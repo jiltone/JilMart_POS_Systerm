@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#10B981">
+  <link rel="icon" href="/icons/icon-192.png">
   <title>JilMart POS — Settings</title>
   <link rel="stylesheet" href="/css/main.css">
 </head>
@@ -48,6 +51,11 @@
       <a href="/"><span class="nav-icon">⊞</span><span>Checkout</span></a>
       <div class="nav-section">Management</div>
       <a href="/inventory"><span class="nav-icon">📦</span><span>Inventory</span></a>
+      <a href="/promotions"><span class="nav-icon">🏷️</span><span>Promotions</span></a>
+      <a href="/purchasing"><span class="nav-icon">🚚</span><span>Purchasing</span></a>
+      <a href="/customers"><span class="nav-icon">👥</span><span>Customers</span></a>
+      <a href="/insights"><span class="nav-icon">🧠</span><span>Insights</span></a>
+      <a href="/owner"><span class="nav-icon">📱</span><span>Owner view</span></a>
       <a href="/reports"><span class="nav-icon">📊</span><span>Reports</span></a>
       <a href="/settings" class="active"><span class="nav-icon">⚙️</span><span>Settings</span></a>
     </nav>
@@ -75,6 +83,10 @@
         <button class="tab-btn" data-tab="cashiers">👤 Cashiers</button>
         <button class="tab-btn" data-tab="quickkeys">⚡ Quick Keys</button>
         <button class="tab-btn" data-tab="receipt">🧾 Receipt</button>
+        <button class="tab-btn" data-tab="printers">🖨️ Printers &amp; Devices</button>
+        <button class="tab-btn" data-tab="messages">✉️ Messages &amp; Payments</button>
+        <button class="tab-btn" data-tab="audit">🕵️ Audit Log</button>
+        <button class="tab-btn" data-tab="backups">💾 Backups</button>
       </div>
 
       <!-- Store Settings -->
@@ -104,8 +116,97 @@
                 <input type="text" class="form-input" id="s-currency" value="LKR" placeholder="LKR">
               </div>
               <div class="form-group">
-                <label class="form-label">Tax Rate (%)</label>
+                <label class="form-label">VAT Rate (%)</label>
                 <input type="number" class="form-input" id="s-tax-rate" value="0" min="0" max="100" step="0.1">
+                <div class="form-hint">Prices include VAT. Set 0 if not VAT registered (Sri Lanka standard rate is 18%).</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">VAT Registration No.</label>
+                <input type="text" class="form-input" id="s-vat-number" placeholder="Printed on receipts if set">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Till Rules</div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label">Max cashier discount (%)</label>
+                <input type="number" class="form-input" id="s-max-discount" min="0" max="100" step="1">
+                <div class="form-hint">Bigger discounts need a supervisor PIN.</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Selling with no stock</label>
+                <select class="form-select" id="s-negative-stock">
+                  <option value="0">Block the sale</option>
+                  <option value="1">Allow (stock goes below zero)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Shifts</label>
+                <select class="form-select" id="s-require-shift">
+                  <option value="1">Cashiers must open a shift to sell</option>
+                  <option value="0">Not required</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Loyalty Points</div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label">Loyalty programme</label>
+                <select class="form-select" id="s-loyalty"><option value="1">On</option><option value="0">Off</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Points earned per LKR 100</label>
+                <input type="number" class="form-input" id="s-pts-per-100" min="0" step="0.5">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Value of 1 point (LKR)</label>
+                <input type="number" class="form-input" id="s-pt-value" min="0.01" step="0.01">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Fewest points that can be used</label>
+                <input type="number" class="form-input" id="s-min-redeem" min="0" step="1">
+              </div>
+            </div>
+            <div class="form-hint" id="loyalty-example" style="margin-top:8px"></div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Scale Labels &amp; Expiry</div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label">Scale barcode starts with</label>
+                <input type="text" class="form-input" id="s-scale-prefix" maxlength="3" inputmode="numeric">
+                <div class="form-hint">Labels from your label-printing scale, e.g. 20 PPPPP WWWWW C.</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">PLU digits</label>
+                <select class="form-select" id="s-scale-plu"><option>4</option><option>5</option><option>6</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Label carries</label>
+                <select class="form-select" id="s-scale-value">
+                  <option value="weight">Weight (grams)</option>
+                  <option value="price">Price</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Price decimals on label</label>
+                <select class="form-select" id="s-scale-dec"><option value="0">0 — whole rupees</option><option value="2">2 — rupees and cents</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Warn about expiry (days ahead)</label>
+                <input type="number" class="form-input" id="s-expiry-days" min="1" max="365" step="1">
               </div>
             </div>
             <div style="margin-top:16px">
@@ -195,6 +296,200 @@
         </div>
       </div>
 
+      <!-- Printers & devices -->
+      <div class="tab-panel" id="tab-printers">
+        <div class="page-header" style="margin-bottom:14px">
+          <div class="page-header-left">
+            <h1 style="font-size:16px">Network Receipt Printers</h1>
+            <p style="font-size:12px;color:var(--text-3)">
+              Ethernet / Wi-Fi ESC/POS printers (usually port 9100). Each till picks its printer in <strong>⚙ Till</strong> on the checkout screen.
+              USB printers don't need to be listed here.
+            </p>
+          </div>
+          <div class="page-header-actions">
+            <button class="btn btn-secondary btn-sm" id="btn-add-printer">+ Add Printer</button>
+            <button class="btn btn-primary btn-sm" id="btn-save-printers">Save</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body" style="padding:0">
+            <table class="data-table">
+              <thead><tr><th>Name</th><th>IP address</th><th style="width:110px">Port</th><th></th></tr></thead>
+              <tbody id="printer-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Customer Display</div></div>
+          <div class="card-body">
+            <div class="form-group">
+              <label class="form-label">Welcome message</label>
+              <input type="text" class="form-input" id="s-display-message" maxlength="120" placeholder="Welcome to JilMart!">
+              <div class="form-hint">Shown on the customer-facing screen between sales.</div>
+            </div>
+            <div style="margin-top:12px">
+              <button class="btn btn-primary btn-sm" id="btn-save-display">Save</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Set up a till computer</div></div>
+          <div class="card-body" style="font-size:13px;line-height:1.7">
+            On each till computer, open this POS in Chrome or Edge, download the launcher, and double-click it.
+            It opens the POS full-screen with silent receipt printing, offline selling and USB printer support.<br>
+            <a href="/till-launcher.bat" download>⬇ JilMart Till launcher</a> ·
+            <a href="/till-launcher.bat?kiosk=1" download>⬇ Kiosk version (locked full-screen, Alt+F4 to exit)</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages & payments -->
+      <div class="tab-panel" id="tab-messages">
+        <div class="card">
+          <div class="card-header"><div class="card-title">SMS (e-receipts &amp; owner summary)</div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label">SMS provider</label>
+                <select class="form-select" id="m-provider">
+                  <option value="none">Off</option>
+                  <option value="notifylk">Notify.lk</option>
+                  <option value="http">Other gateway (send-by-URL)</option>
+                </select>
+              </div>
+              <div class="form-group" data-prov="notifylk">
+                <label class="form-label">Sender ID</label>
+                <input type="text" class="form-input" id="m-sender" maxlength="11" placeholder="NotifyDEMO">
+                <div class="form-hint">Your approved sender name (case sensitive). NotifyDEMO is for testing only.</div>
+              </div>
+              <div class="form-group" data-prov="notifylk">
+                <label class="form-label">Notify.lk User ID</label>
+                <input type="text" class="form-input" id="m-user" autocomplete="off">
+              </div>
+              <div class="form-group" data-prov="notifylk">
+                <label class="form-label">Notify.lk API key</label>
+                <input type="password" class="form-input" id="m-key" autocomplete="new-password">
+                <div class="form-hint" id="m-key-hint">From app.notify.lk → Settings → API Keys.</div>
+              </div>
+              <div class="form-group span-2" data-prov="http">
+                <label class="form-label">Gateway URL</label>
+                <input type="text" class="form-input" id="m-url" placeholder="https://gateway.example/send?to={to}&amp;text={message}&amp;key=YOUR_KEY">
+                <div class="form-hint"><code>{to}</code> = 9477…, <code>{to_local}</code> = 077…, <code>{message}</code> = the text. Called with GET.</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Text receipts to loyalty customers</label>
+                <select class="form-select" id="m-auto"><option value="0">Only when the cashier presses Send</option><option value="1">Automatically after every sale</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Owner's phone (daily summary)</label>
+                <input type="tel" class="form-input" id="m-owner" placeholder="07X XXX XXXX">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Send the daily summary at</label>
+                <input type="time" class="form-input" id="m-summary-time">
+                <div class="form-hint">Leave empty to turn off. Sent once a day by SMS.</div>
+              </div>
+              <div class="form-group span-2">
+                <label class="form-label">Public address of this POS (optional)</label>
+                <input type="url" class="form-input" id="m-public" placeholder="https://pos.jilmart.lk">
+                <div class="form-hint">If you make the POS reachable from the internet (e.g. Cloudflare Tunnel), receipts get a link and a QR code
+                  customers can open on their phone. See the README "Remote access".</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center">
+              <button class="btn btn-primary" id="btn-save-messages">Save</button>
+              <input type="tel" class="form-input" id="m-test-phone" placeholder="Test number" style="width:160px">
+              <button class="btn btn-secondary" id="btn-test-sms">Send test SMS</button>
+              <button class="btn btn-secondary" id="btn-sms-balance">Check balance</button>
+              <button class="btn btn-secondary" id="btn-summary-now">Send summary now</button>
+              <span id="m-status" style="font-size:12px;color:var(--text-3)"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">LankaQR</div></div>
+          <div class="card-body">
+            <p class="form-hint" style="margin-bottom:8px">Scan your bank's static LankaQR sticker with any phone QR-scanner app, copy the text it shows
+              (it starts with <code>000201</code>) and paste it here. The till then shows a QR with the exact bill amount for Mobile payments.</p>
+            <textarea class="form-input" id="m-lankaqr" rows="3" style="height:auto;padding:8px;font-family:monospace;font-size:12px"
+                      placeholder="00020101021126…6304ABCD"></textarea>
+            <div id="m-lankaqr-check" style="margin-top:8px;font-size:13px"></div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">AI daily briefing (optional)</div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label">AI briefing on the owner dashboard</label>
+                <select class="form-select" id="m-ai"><option value="0">Off</option><option value="1">On</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Status</label>
+                <div id="m-ai-status" class="form-hint" style="margin-top:8px"></div>
+              </div>
+            </div>
+            <p class="form-hint">Uses Claude by Anthropic. Only shop totals and product names are sent — never customer names or phone numbers.
+              Needs internet and an <code>ANTHROPIC_API_KEY</code> line in the server's <code>.env</code> file (usage is billed by Anthropic).</p>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header"><div class="card-title">Recent messages</div></div>
+          <div class="card-body" style="padding:0;overflow-x:auto">
+            <table class="data-table"><thead><tr><th>Time</th><th>Type</th><th>To</th><th>Status</th><th>Message</th></tr></thead>
+              <tbody id="m-log"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit log -->
+      <div class="tab-panel" id="tab-audit">
+        <div class="page-header" style="margin-bottom:14px">
+          <div class="page-header-left">
+            <h1 style="font-size:16px">Audit Log</h1>
+            <p style="font-size:12px;color:var(--text-3)">Who logged in, changed prices or stock, gave refunds, voided sales or changed settings</p>
+          </div>
+          <div class="page-header-actions">
+            <input type="date" class="form-input" id="audit-date" style="width:auto">
+            <button class="btn btn-primary btn-sm" id="btn-load-audit">Load</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body" style="padding:0;overflow-x:auto">
+            <table class="data-table">
+              <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Details</th></tr></thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Backups -->
+      <div class="tab-panel" id="tab-backups">
+        <div class="page-header" style="margin-bottom:14px">
+          <div class="page-header-left">
+            <h1 style="font-size:16px">Backups</h1>
+            <p style="font-size:12px;color:var(--text-3)">A backup is made automatically every day. Folder: <code id="backup-dir"></code></p>
+          </div>
+          <div class="page-header-actions">
+            <button class="btn btn-primary btn-sm" id="btn-backup-now">💾 Back up now</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body" style="padding:0">
+            <table class="data-table">
+              <thead><tr><th>File</th><th>Created</th><th class="text-right">Size</th></tr></thead>
+              <tbody id="backup-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
     </div>
   </main>
 </div>
@@ -218,7 +513,7 @@
       </div>
       <div class="form-group mb-12">
         <label class="form-label">PIN <span class="required">*</span></label>
-        <input type="password" class="form-input" id="c-pin" placeholder="4–6 digit PIN" maxlength="6">
+        <input type="password" class="form-input" id="c-pin" placeholder="4-digit PIN" maxlength="4" inputmode="numeric">
       </div>
       <div class="form-group mb-12">
         <label class="form-label">Role</label>
@@ -244,6 +539,7 @@
 </div>
 
 <script src="/js/app.js"></script>
+<script src="/js/lankaqr.js"></script>
 <script src="/js/settings.js"></script>
 </body>
 </html>

@@ -33,6 +33,108 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 - **Quick Keys panel** — Configurable buttons for common items (produce, bags, etc.)
 - **Receipt generation** — Monospace receipt formatted for 80mm thermal printers
 
+### 🔐 Security & Control
+- **Server-side login** — every API call needs a session token; nothing works without a PIN login
+- **Hashed PINs** (scrypt) — PINs are never stored in plain text; 5 wrong PINs locks that user for 2 minutes
+- **Roles** — Cashier (sell, returns with approval) · Supervisor (products, stock, reports, approvals) · Admin (users, settings, audit, backups)
+- **Server-calculated prices** — the till only sends *what* is bought; prices, discounts, VAT and change are worked out on the server
+- **Supervisor approval** — discounts above the cashier limit, refunds and voids need a supervisor PIN at the till
+- **Stock protection** — sales can't take stock below zero (configurable); two tills can't oversell the same item
+- **No double charging** — a repeated click or network retry returns the same sale instead of charging twice
+- **Audit log** — logins, price/stock changes, refunds, voids, discounts and setting changes, with who and when
+
+### 🕐 Shifts & Cash Drawer
+- Cashier opens a shift with the **opening float** before selling
+- **Close Shift** asks for the counted cash, then prints a **Z-report**: sales, discounts, VAT, refunds, voids,
+  cash/card/mobile totals, expected vs counted cash and **over/short**
+
+### ↩ Returns, Voids & Reprints (`F8`)
+- Scan or type a receipt number to find the sale
+- **Refund** some or all items (cash/card/mobile), optionally putting them back in stock — prints a refund slip
+- **Void** a whole sale from a still-open shift (stock is restored)
+- **Reprint** any receipt as a marked copy
+
+### 💾 Backups
+- Automatic **daily backup** while the shop is open (kept 30 days), plus **Back up now** in Settings
+- Set `BACKUP_DIR` to a second drive or a Google Drive folder so a disk failure can't lose your data
+
+### 🌐 Multi-Till & Offline
+- **Live sync** — stock, products, quick keys and settings update on every till instantly; the Reports dashboard updates live as sales happen
+- **Keeps selling offline** — each till keeps a copy of the product list. If the server goes down, scanning and selling continue;
+  sales get an `OFF-<till>-<date>-<no>` receipt number and are uploaded automatically when the server is back
+- **Connection light** in the top bar: ● Online / ● Offline · N waiting / ↻ Uploading
+- A shift can't be closed while offline sales are still waiting to upload
+
+### 🖨️ Printing, Cash Drawer & Customer Display
+- **Three ways to print** (chosen per till in **⚙ Till**):
+  - *Windows printer* — prints silently (no dialog) when the till is opened with the launcher; the drawer opens via the printer driver
+  - *Network printer* — Ethernet/Wi-Fi ESC/POS printer (IP:9100), sent by the server
+  - *USB / COM printer* — sent straight from the browser (Web Serial)
+- Direct printing adds a **scannable barcode** of the receipt number (scan it in Returns), **auto-cut**, and **opens the cash drawer** on cash sales
+- **No-sale drawer opening** needs a supervisor PIN and is logged
+- **Customer display** — a second screen showing items, total and change, with a welcome message between sales
+- **Hold / Recall** (`F9` / `F10`) — park a cart while a customer fetches something, serve the next customer, then bring it back
+
+### ⚖️ Weighed Items & Scale Labels
+- Mark a product **Sold by weight** — the till asks for the weight (or reads it from a USB/COM scale) and prices per kg
+- **Label-printing scale barcodes** (`20 PPPPP WWWWW C`): give the product its scale **PLU**; scanning the label adds the
+  right product with the weight (or price) printed on it. Prefix, PLU length and weight/price format are set in Settings
+- Stock, returns and reports all work in kg (3 decimals)
+
+### 📦 Pack Sizes
+- Give a box or case its **own barcode** (e.g. *6-pack*, *Case of 24*) with an optional pack price
+- Scanning it sells the pack and takes the right number of units from stock
+
+### 🏷️ Promotions
+- **% off**, **special price**, **Buy N get M free** (cheapest goes free), **N for LKR X** bundles
+- For chosen products, a whole category, or everything; with start/end dates, weekdays and **happy-hour** times
+- Applied automatically at every till by one shared pricing engine (`public/js/pricing.js`) that runs on both the
+  server and the till — so the screen, the receipt and the server always agree, **even offline**
+- Receipts show each offer and a **"YOU SAVED"** line; the customer display shows savings too
+
+### 👥 Customers & Loyalty
+- Find or sign up a customer at the till by **phone number**; earn points on every sale (default 1 point per LKR 100)
+- Spend points as money off (default 1 point = LKR 1, from 100 points); voids and returns take points back
+- **Customers** page: history, points corrections (logged), CSV export
+
+### 🚚 Suppliers, Purchase Orders, Batches & Expiry
+- **Suppliers** and **purchase orders**: draft → ordered → (part) received; one click adds a supplier's low-stock items
+- **Receiving** adds stock, updates the cost price, and records each **batch with its expiry date**
+- Sales use up the **earliest-expiring batch first**; the **Expiry** report (Inventory) lists expired / soon-to-expire
+  batches with one-click write-off; the checkout banner warns about batches expiring within 7 days
+- Printable purchase orders for the supplier
+
+### 🧠 Insights & Smart Reordering
+- **Sales forecast per product** from the last 8 weeks — recent weeks count most, and the shop's busy weekdays are
+  allowed for. Shows units sold per day, trend, **days of stock left** and the likely run-out date
+- **Smart reorder**: orders when stock + goods already on order won't last until the supplier delivers (set each
+  supplier's **delivery time**), sized for delivery time + 14 days with a safety buffer. One click creates draft
+  purchase orders per supplier; Purchasing's "Add low-stock items" uses the same forecast
+- **Slow & dead stock** (money sitting on the shelf) and **ABC best sellers** with profit and margin
+- All plain statistics on your own server — no internet or AI needed
+
+### 📱 Owner View (phone)
+- `/owner` — a phone-sized live dashboard: today's sales vs yesterday and last week *at the same time of day*,
+  hourly chart, cash/card/mobile, each till, open shifts and the cash each drawer should hold, top products,
+  latest sales, and alerts (cash shortages, items about to run out, expiring stock, voids/refunds, failed SMS)
+- Updates instantly when any till sells; works in light and dark mode
+- Optional **AI briefing** ("Explain my day") using Claude — see below
+
+### ✉️ E-receipts, SMS & WhatsApp
+- **Send receipt** from the till by **SMS** or **WhatsApp**; optionally text every loyalty customer automatically
+- SMS through **Notify.lk** (Sri Lanka) or any gateway with a send-by-URL API; every message is logged
+- **Digital receipt page** `/r/<code>` (mobile friendly) and a **QR code on the printed receipt** — needs the POS
+  to be reachable from the internet (see *Remote access*)
+- **Owner's daily summary SMS** at a time you choose (sales, payments, refunds, cash over/short, top products)
+
+### 🇱🇰 LankaQR & Card Payments
+- Paste your bank's static **LankaQR** text once; for Mobile payments the till and the customer display show a QR
+  **with the exact bill amount** (EMVCo dynamic QR with a fresh CRC). The cashier confirms when the customer's app
+  shows success — automatic confirmation needs your bank's merchant API
+- Card payments record the **approval code** and **last 4 digits**; the Z-report counts card and mobile slips so
+  you can match them with the terminal's settlement slip. (Direct card-terminal links use each bank's private ECR
+  protocol — ask your bank for it if you want this added)
+
 ### 💳 Payment Methods
 | Method | Features |
 |--------|----------|
@@ -64,6 +166,9 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 - Quick Keys editor (name, price, color)
 - Receipt footer message, printer width configuration
 - Live receipt preview
+- VAT rate & VAT registration number (prices include VAT; VAT shown on receipts)
+- Till rules: max cashier discount, block/allow selling without stock, shifts required
+- Audit log viewer and backup list
 
 ---
 
@@ -89,6 +194,48 @@ npm start
 
 Open your browser at **http://localhost:3000**
 
+### 🖧 Using several tills
+Run the server on **one** computer (the "server PC"). When it starts it prints addresses like:
+
+```
+  This computer : http://localhost:3000
+  Other tills   : http://192.168.1.2:3000
+```
+
+On every other till, open the **Other tills** address in Chrome or Edge. All tills share the same products,
+stock and sales. Give the server PC a fixed IP address in your router so the address doesn't change.
+
+### 🖥️ Till launcher (do this once on every till)
+Browsers only allow offline mode and USB printers on `localhost` or HTTPS. The launcher makes a till trust your POS
+server, and also turns on silent receipt printing:
+
+1. On the till computer, open the POS (`http://<server-ip>:3000`) in Chrome or Edge
+2. Go to **⚙ Till** (or **Settings → Printers & Devices**) and download **JilMart Till launcher**
+3. Double-click the downloaded `.bat` file (copy it to the desktop). Use the **kiosk** version for a locked full-screen till
+4. In **⚙ Till**, set the till name (e.g. `T1`), the printer type, and tick *Print automatically* / *Open cash drawer*
+
+### 🌍 Remote access (owner's phone, digital receipts)
+The POS runs inside the shop. To open the **Owner view** from anywhere, or to put working links/QR codes on
+receipts, make it reachable over HTTPS **without opening router ports**:
+
+- **Cloudflare Tunnel** (free): install `cloudflared` on the server PC, run
+  `cloudflared tunnel --url http://localhost:3000` (or set up a named tunnel with your own domain). Put the HTTPS
+  address in **Settings → Messages & Payments → Public address**.
+- **Tailscale** (free for small teams): install on the server PC and the owner's phone — private access only
+  (fine for the Owner view; customers can't open receipt links this way).
+
+Everything still needs a PIN login except `/r/<code>` receipt pages, which use an unguessable 24-character code.
+Use strong PINs before exposing the POS to the internet.
+
+### 🤖 AI briefing (optional)
+Add `ANTHROPIC_API_KEY=...` to `.env`, restart, and switch on **Settings → Messages & Payments → AI briefing**.
+The Owner view then gets an **"Explain my day"** button. Only shop totals and product names are sent to Anthropic —
+never customer names or phone numbers. Uses `claude-opus-5-5`, with automatic fallback to another model if a
+request is declined. Results are cached for 10 minutes; usage is billed by Anthropic.
+
+### ⚙️ Configuration
+Copy `.env.example` to `.env` to change the port, backup folder, backups kept, or login session length.
+
 > For development with auto-reload:
 > ```bash
 > npm run dev
@@ -106,7 +253,7 @@ The SQLite database (`database/jilmart.db`) is created automatically on first ru
 | John Silva | john | `1111` | Cashier |
 | Mary Fernando | mary | `2222` | Cashier |
 
-> **Change PINs** via **Settings → Cashiers** after first login.
+> ⚠️ **Change these PINs** via **Settings → Cashiers** before using the system in the shop. PINs are 4 digits.
 
 ---
 
@@ -121,6 +268,9 @@ The SQLite database (`database/jilmart.db`) is created automatically on first ru
 | `F5` | Open Card payment |
 | `F6` | Open Mobile payment |
 | `F7` | Open Split payment |
+| `F8` | Returns / void / reprint |
+| `F9` | Hold (park) the cart |
+| `F10` | Recall a parked cart |
 | `Delete` | Clear cart |
 | `Escape` | Close modal / clear search |
 
@@ -191,6 +341,15 @@ settings          — key, value
 
 ## 🔌 API Endpoints
 
+All endpoints except `/api/auth/*` need the header `Authorization: Bearer <token>`.
+
+### Auth
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/auth/users` | Names for the login screen |
+| `POST` | `/api/auth/login` | `{ cashier_id, pin }` → `{ token, user }` |
+| `POST` | `/api/auth/logout` | End the session |
+
 ### Products
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -204,9 +363,72 @@ settings          — key, value
 ### Transactions
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/transactions` | Create transaction (atomic, updates stock) |
+| `POST` | `/api/transactions` | Create sale — server prices it, checks stock, needs an open shift |
 | `GET` | `/api/transactions` | List transactions (`?date=`, `?cashier_id=`) |
-| `GET` | `/api/transactions/:id` | Get transaction with all items |
+| `GET` | `/api/transactions/:id` | Get transaction with items and refunds |
+| `GET` | `/api/transactions/receipt/:number` | Find a sale by receipt number |
+| `POST` | `/api/transactions/:id/refund` | Return items `{ items, reason, method }` (supervisor approval) |
+| `POST` | `/api/transactions/:id/void` | Void a sale from an open shift (supervisor approval) |
+
+### Shifts
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/shifts/current` | Your open shift with live totals |
+| `POST` | `/api/shifts/open` | `{ opening_float }` |
+| `POST` | `/api/shifts/:id/close` | `{ counted_cash, notes }` → Z-report |
+| `GET` | `/api/shifts` | Shift history (supervisor) |
+
+### Live updates & printing
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/health` | Public — tills use it to detect when the server is back |
+| `GET` | `/api/events?token=` | Server-Sent Events: `stock`, `catalog`, `quickkeys`, `settings`, `sale` |
+| `GET` | `/api/print/printers` | Network printers set up by an admin |
+| `POST` | `/api/print` | `{ printer_id, data }` — send base64 ESC/POS bytes to a listed printer |
+| `POST` | `/api/print/drawer` | Log a no-sale drawer opening (supervisor approval) |
+| `GET` | `/till-launcher.bat` | Till launcher for this server (`?kiosk=1` for kiosk mode) |
+
+Offline sales are uploaded to `POST /api/transactions` with `offline: true`, the original time, and the prices the
+customer paid. They skip the stock check, keep their `OFF-…` number, and any price difference or unapproved
+discount is flagged in the audit log.
+
+### Phase 3
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/products/barcode/:code` | Also understands pack barcodes (`pack`) and scale labels (`scale_qty`) |
+| `GET/POST` | `/api/products/:id/packs` · `DELETE /api/products/packs/:id` | Pack sizes |
+| `GET` | `/api/products/:id/batches` | Batches with expiry |
+| `GET` | `/api/inventory/expiry?days=` | Expired / expiring batches |
+| `POST` | `/api/inventory/batches/:id/write-off` | Remove a batch from stock |
+| `GET` | `/api/promotions/active` · `GET/POST/PUT/DELETE /api/promotions` | Promotions |
+| `GET/POST` | `/api/customers` · `GET/PUT /api/customers/:id` | Customers (search with `?q=` name/phone) |
+| `POST` | `/api/customers/:id/points` | Manual points correction |
+| `GET/POST/PUT` | `/api/purchasing/suppliers` | Suppliers |
+| `GET` | `/api/purchasing/suggest?supplier_id=` | Low-stock reorder suggestions |
+| `GET/POST/PUT` | `/api/purchasing/orders` | Purchase orders |
+| `POST` | `/api/purchasing/orders/:id/send` · `/receive` · `/cancel` | Order workflow |
+
+New sale fields: items take `pack_id` and decimal `quantity` for weighed products; the sale takes `customer_id`
+and `points_redeem`. The response includes `promo_savings`, `points_earned` and per-line `promo_name`.
+
+### Phase 4
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/insights/overview` · `/forecast?supplier_id=` · `/slow?days=` · `/abc?days=` | Forecast & stock insights (supervisor) |
+| `POST` | `/api/insights/ai-briefing` | AI daily briefing (needs `ANTHROPIC_API_KEY` + setting on) |
+| `GET` | `/api/owner/summary` | Everything the Owner view shows |
+| `POST` | `/api/notify/receipt/:id` | `{ phone, channel: 'sms' \| 'whatsapp' }` — send a receipt / get a wa.me link |
+| `POST` | `/api/notify/test` · `/summary-now` · `GET /status` · `GET /log` | SMS admin tools |
+| `GET` | `/r/:token` | Public digital receipt |
+
+Sales accept `payment_ref` and `card_last4`; responses include `receipt_token`. Supplier `lead_time_days` drives
+the forecast.
+
+### Admin
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/admin/audit?date=` | Audit log |
+| `GET` / `POST` | `/api/admin/backups` | List backups / back up now |
 
 ### Reports
 | Method | Endpoint | Description |
@@ -221,9 +443,18 @@ settings          — key, value
 
 ## 🖨️ Thermal Printer Support
 
-Receipts are formatted in **monospace** layout compatible with **80mm ESC/POS** thermal printers (48-char width). Use the browser's `Ctrl+P` / **Print** button on the receipt modal and select your thermal printer.
+Receipts are laid out for **ESC/POS** thermal printers: set **Settings → Receipt → Printer Width** to 48 characters for
+80mm paper or 32 for 58mm. Choose how each till prints in **⚙ Till** on the checkout screen (see *Printing, Cash Drawer & Customer Display* above).
 
-Printer width is configurable in **Settings → Receipt → Printer Width**.
+| Your printer | Choose | Cash drawer |
+|---|---|---|
+| USB, installed in Windows | Windows printer + till launcher | Turn on "open cash drawer" in the Windows driver |
+| USB with a COM/serial port option | USB / COM printer | Opens automatically on cash sales |
+| Ethernet / Wi-Fi | Network printer (add it in Settings → Printers & Devices) | Opens automatically on cash sales |
+
+> Direct printing uses the printer's built-in font, which has no Sinhala/Tamil letters. Product names in Sinhala or
+> Tamil print correctly only with the Windows printer option.
+> A network printer is reached through the server, so while the server is down the till falls back to the Windows printer.
 
 ---
 
@@ -236,7 +467,7 @@ Printer width is configurable in **Settings → Receipt → Printer Width**.
 | Database | SQLite via `better-sqlite3` (WAL mode) |
 | Frontend | Vanilla HTML5 + CSS3 + JavaScript (ES6+) |
 | Charts | Chart.js 4 (CDN) |
-| Auth | PIN-based session (sessionStorage) |
+| Auth | PIN login → server session token, scrypt-hashed PINs, role checks |
 
 ---
 

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#10B981">
+  <link rel="icon" href="/icons/icon-192.png">
+  <title>JilMart — Owner view</title>
+  <link rel="stylesheet" href="/css/main.css">
+  <style>
+/* Owner dashboard — phone first. Tokens defined once; dark mode is its own set. */
+.owner {
+  color-scheme: light;
+  --o-bg: #f3f4f2; --o-card: #fcfcfb; --o-line: #e3e2de;
+  --o-text: #0b0b0b; --o-text-2: #52514e; --o-muted: #7a7974;
+  --o-accent: #059669; --o-up: #047857; --o-down: #b42318;
+  --series-1: #2a78d6; --series-2: #eb6834;
+  --warn-bg: #fdf3dc; --warn-text: #7a4d00; --bad-bg: #fde7e6; --bad-text: #9b1c1c; --good-bg: #e3f5ec; --good-text: #05603a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .owner {
+    color-scheme: dark;
+    --o-bg: #121211; --o-card: #1a1a19; --o-line: #2c2c2a;
+    --o-text: #f0efec; --o-text-2: #c3c2b7; --o-muted: #8f8e86;
+    --o-accent: #34d399; --o-up: #4ade80; --o-down: #f87171;
+    --series-1: #3987e5; --series-2: #d95926;
+    --warn-bg: #3a2e12; --warn-text: #f5c86b; --bad-bg: #3b1a19; --bad-text: #f8a5a5; --good-bg: #12301f; --good-text: #7ee2a8;
+  }
+}
+:root[data-theme="dark"] .owner {
+  color-scheme: dark;
+  --o-bg: #121211; --o-card: #1a1a19; --o-line: #2c2c2a;
+  --o-text: #f0efec; --o-text-2: #c3c2b7; --o-muted: #8f8e86;
+  --o-accent: #34d399; --o-up: #4ade80; --o-down: #f87171;
+  --series-1: #3987e5; --series-2: #d95926;
+  --warn-bg: #3a2e12; --warn-text: #f5c86b; --bad-bg: #3b1a19; --bad-text: #f8a5a5; --good-bg: #12301f; --good-text: #7ee2a8;
+}
+body.owner-page { background: #f3f4f2; overflow: auto; height: auto; }
+@media (prefers-color-scheme: dark) { body.owner-page { background: #121211; } }
+.owner { background: var(--o-bg); color: var(--o-text); min-height: 100vh; max-width: 640px; margin: 0 auto;
+         padding: 12px 16px 32px; font-variant-numeric: tabular-nums; }
+.o-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 0 12px; }
+.o-store { font-size: 18px; font-weight: 800; }
+.o-sub { font-size: 12px; color: var(--o-muted); }
+.o-live { color: var(--o-muted); }
+.o-live.on { color: var(--o-accent); }
+.o-head-actions { display: flex; gap: 6px; }
+.o-btn { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--o-line); background: var(--o-card);
+         color: var(--o-text); font-size: 18px; display: inline-flex; align-items: center; justify-content: center;
+         cursor: pointer; text-decoration: none; }
+.o-hero { background: var(--o-card); border: 1px solid var(--o-line); border-radius: 16px; padding: 16px; }
+.o-label { font-size: 12px; color: var(--o-text-2); }
+.o-big { font-size: clamp(30px, 9vw, 44px); font-weight: 800; letter-spacing: -.5px; margin: 2px 0 6px; }
+.o-compare { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--o-text-2); }
+.o-compare .up { color: var(--o-up); font-weight: 700; }
+.o-compare .down { color: var(--o-down); font-weight: 700; }
+.o-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.o-tile { background: var(--o-card); border: 1px solid var(--o-line); border-radius: 12px; padding: 10px; min-width: 0; }
+.o-val { font-size: 15px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-card { background: var(--o-card); border: 1px solid var(--o-line); border-radius: 16px; padding: 14px 16px; margin-top: 10px; }
+.o-card-title { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.o-legend { display: flex; gap: 14px; font-size: 12px; color: var(--o-text-2); margin-bottom: 4px; }
+.o-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.sw-1 { background: var(--series-1); } .sw-2 { background: var(--series-2); }
+.o-chart-wrap { position: relative; }
+.o-chart { width: 100%; height: auto; display: block; touch-action: manipulation; }
+.o-chart .grid { stroke: var(--o-line); stroke-width: 1; }
+.o-chart .axis-text { fill: var(--o-muted); font-size: 10px; }
+.o-chart .bar-1 { fill: var(--series-1); }
+.o-chart .bar-2 { fill: var(--series-2); }
+.o-chart .hit { fill: transparent; cursor: pointer; }
+.o-chart .hit.active { fill: var(--o-text); fill-opacity: .06; }
+.o-tip { position: absolute; top: 0; pointer-events: none; background: var(--o-text); color: var(--o-card);
+         border-radius: 8px; padding: 6px 9px; font-size: 12px; line-height: 1.5; white-space: nowrap; transform: translateX(-50%); }
+.o-tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 5px; }
+.o-table { margin-top: 6px; font-size: 13px; }
+.o-table summary { color: var(--o-text-2); cursor: pointer; font-size: 12px; }
+.o-table table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.o-table td, .o-table th { padding: 4px 6px; border-bottom: 1px solid var(--o-line); text-align: right; }
+.o-table td:first-child, .o-table th:first-child { text-align: left; }
+.o-alerts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.o-alerts li { border-radius: 10px; padding: 9px 11px; font-size: 13px; display: flex; gap: 8px; }
+.o-alerts .bad { background: var(--bad-bg); color: var(--bad-text); }
+.o-alerts .warn { background: var(--warn-bg); color: var(--warn-text); }
+.o-alerts .good { background: var(--good-bg); color: var(--good-text); }
+.o-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--o-line); font-size: 13px; }
+.o-row:last-child { border-bottom: none; }
+.o-row .m { color: var(--o-muted); font-size: 12px; }
+.o-row strong { white-space: nowrap; }
+.o-empty { color: var(--o-muted); font-size: 13px; padding: 4px 0; }
+.o-ai-text { font-size: 14px; line-height: 1.55; color: var(--o-text); white-space: pre-wrap; margin-bottom: 10px; }
+.o-action { width: 100%; height: 44px; border-radius: 12px; border: none; background: var(--o-accent); color: #fff;
+            font-weight: 700; font-size: 15px; cursor: pointer; }
+.o-action:disabled { opacity: .6; }
+.o-foot { text-align: center; color: var(--o-muted); font-size: 12px; margin-top: 16px; }
+.o-foot a { color: var(--o-text-2); }
+.void-tag { color: var(--o-down); font-size: 11px; font-weight: 700; }
+@media (max-width: 380px) { .o-tiles { grid-template-columns: repeat(2, 1fr); } }
+
+  </style>
+</head>
+<body>
+
+<!-- Login overlay -->
+<div id="login-overlay" class="login-overlay">
+  <div class="login-box">
+    <div class="login-logo">🛒</div>
+    <div class="login-title">JilMart POS</div>
+    <div class="login-sub">Select your name to begin</div>
+    <div id="login-step-select">
+      <div id="cashier-list" class="cashier-select-list">
+        <div style="color:var(--text-4);font-size:13px;padding:20px 0">Loading cashiers…</div>
+      </div>
+    </div>
+    <div id="login-step-pin" style="display:none">
+      <div style="font-size:14px;font-weight:600;margin-bottom:12px">Hi, <span id="selected-cashier-name"></span>! Enter your PIN</div>
+      <div class="pin-dots">
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+      </div>
+      <div class="pin-pad">
+        <button class="pin-key" data-val="1">1</button><button class="pin-key" data-val="2">2</button><button class="pin-key" data-val="3">3</button>
+        <button class="pin-key" data-val="4">4</button><button class="pin-key" data-val="5">5</button><button class="pin-key" data-val="6">6</button>
+        <button class="pin-key" data-val="7">7</button><button class="pin-key" data-val="8">8</button><button class="pin-key" data-val="9">9</button>
+        <button class="pin-key pin-clear" id="pin-clear">CLR</button><button class="pin-key" data-val="0">0</button><button class="pin-key pin-del" id="pin-delete">⌫</button>
+      </div>
+      <div class="pin-error" id="pin-error"></div>
+      <button id="back-to-select" class="btn btn-secondary w-full mt-8" style="height:36px">← Back</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="owner" id="owner">
+  <header class="o-head">
+    <div>
+      <div class="o-store" id="o-store">JilMart</div>
+      <div class="o-sub"><span class="o-live" id="o-live">●</span> <span id="o-updated">Loading…</span></div>
+    </div>
+    <div class="o-head-actions">
+      <a href="/" class="o-btn" title="Back to the POS">⊞</a>
+      <button class="o-btn" id="o-refresh" title="Refresh">↻</button>
+      <button class="o-btn" id="logout-btn" title="Log out">⎋</button>
+    </div>
+  </header>
+
+  <section class="o-hero">
+    <div class="o-label">Today's sales</div>
+    <div class="o-big" id="o-total">LKR —</div>
+    <div class="o-compare" id="o-compare"></div>
+  </section>
+
+  <section class="o-tiles">
+    <div class="o-tile"><div class="o-label">Bills</div><div class="o-val" id="o-bills">—</div></div>
+    <div class="o-tile"><div class="o-label">Average bill</div><div class="o-val" id="o-avg">—</div></div>
+    <div class="o-tile"><div class="o-label">Cash</div><div class="o-val" id="o-cash">—</div></div>
+    <div class="o-tile"><div class="o-label">Card</div><div class="o-val" id="o-card">—</div></div>
+    <div class="o-tile"><div class="o-label">Mobile / QR</div><div class="o-val" id="o-mobile">—</div></div>
+    <div class="o-tile"><div class="o-label">Promotions given</div><div class="o-val" id="o-promo">—</div></div>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Sales by hour</div>
+    <div class="o-legend">
+      <span><i class="sw sw-1"></i>Today</span>
+      <span><i class="sw sw-2"></i>Same day last week</span>
+    </div>
+    <div class="o-chart-wrap">
+      <svg id="o-chart" class="o-chart" viewBox="0 0 340 170" role="img" aria-label="Hourly sales, today compared with the same day last week"></svg>
+      <div class="o-tip" id="o-tip" hidden></div>
+    </div>
+    <details class="o-table">
+      <summary>Show as a table</summary>
+      <table><thead><tr><th>Hour</th><th>Today</th><th>Last week</th></tr></thead><tbody id="o-hour-table"></tbody></table>
+    </details>
+  </section>
+
+  <section class="o-card" id="o-ai-card" hidden>
+    <div class="o-card-title">AI briefing</div>
+    <div id="o-ai-text" class="o-ai-text">Ask for a plain-language summary of the day and what to do next.</div>
+    <button class="o-action" id="o-ai-btn">✨ Explain my day</button>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Needs attention</div>
+    <ul class="o-alerts" id="o-alerts"></ul>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Open shifts</div>
+    <div id="o-shifts"></div>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Tills today</div>
+    <div id="o-tills"></div>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Top products today</div>
+    <div id="o-top"></div>
+  </section>
+
+  <section class="o-card">
+    <div class="o-card-title">Latest sales</div>
+    <div id="o-recent"></div>
+  </section>
+  <div class="o-foot">Updates live as tills sell · <a href="/insights">Insights</a> · <a href="/reports">Reports</a></div>
+</div>
+
+<script src="/js/app.js"></script>
+<script src="/js/owner.js"></script>
+</body>
+</html>

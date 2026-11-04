@@ -1,7 +1,8 @@
 const Database = require('better-sqlite3');
 const path = require('path');
+const { hashPin, isHashed } = require('../lib/pin');
 
-const db = new Database(path.join(__dirname, 'jilmart.db'));
+const db = new Database(process.env.DB_PATH || path.join(__dirname, 'jilmart.db'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -78,10 +79,10 @@ db.exec(`
 
 // ── Seed cashiers ─────────────────────────────────────────────────────────────
 if (db.prepare('SELECT COUNT(*) as c FROM cashiers').get().c === 0) {
-  db.prepare(`INSERT INTO cashiers (name,username,pin,role) VALUES
-    ('Administrator','admin','1234','admin'),
-    ('John Silva','john','1111','cashier'),
-    ('Mary Fernando','mary','2222','cashier')`).run();
+  const ic = db.prepare('INSERT INTO cashiers (name,username,pin,role) VALUES (?,?,?,?)');
+  ic.run('Administrator', 'admin', hashPin('1234'), 'admin');
+  ic.run('John Silva',    'john',  hashPin('1111'), 'cashier');
+  ic.run('Mary Fernando', 'mary',  hashPin('2222'), 'cashier');
 }
 
 // ── Seed products ─────────────────────────────────────────────────────────────
@@ -177,5 +178,314 @@ if (db.prepare('SELECT COUNT(*) as c FROM settings').get().c === 0) {
   });
   ss();
 }
+
+// ── Migrations (PRAGMA user_version) ──────────────────────────────────────────
+const migrations = [
+  // v1 — Phase 1: shifts, returns/voids, audit log, server sessions, safe sales
+  () => {
+    db.exec(`
+      ALTER TABLE transactions ADD COLUMN status          TEXT DEFAULT 'COMPLETED';
+      ALTER TABLE transactions ADD COLUMN shift_id        INTEGER;
+      ALTER TABLE transactions ADD COLUMN client_ref      TEXT;
+      ALTER TABLE transactions ADD COLUMN tax_amount      REAL DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN refunded_amount REAL DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN void_reason     TEXT;
+      ALTER TABLE transactions ADD COLUMN voided_by       INTEGER;
+      ALTER TABLE transactions ADD COLUMN voided_at       TIMESTAMP;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_client_ref ON transactions(client_ref);
+      CREATE INDEX IF NOT EXISTS idx_txn_created ON transactions(created_at);
+      CREATE INDEX IF NOT EXISTS idx_txn_shift   ON transactions(shift_id);
+
+      ALTER TABLE transaction_items ADD COLUMN description  TEXT;
+      ALTER TABLE transaction_items ADD COLUMN refunded_qty INTEGER DEFAULT 0;
+      CREATE INDEX IF NOT EXISTS idx_ti_txn ON transaction_items(transaction_id);
+
+      ALTER TABLE products ADD COLUMN track_stock INTEGER DEFAULT 1;
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        token      TEXT PRIMARY KEY,
+        cashier_id INTEGER NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (cashier_id) REFERENCES cashiers(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS shifts (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        cashier_id      INTEGER NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'OPEN',
+        opening_float   REAL NOT NULL DEFAULT 0,
+        expected_cash   REAL,
+        counted_cash    REAL,
+        variance        REAL,
+        summary         TEXT,
+        notes           TEXT DEFAULT '',
+        opened_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        closed_at       TIMESTAMP,
+        FOREIGN KEY (cashier_id) REFERENCES cashiers(id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_shift_cashier ON shifts(cashier_id, status);
+
+      CREATE TABLE IF NOT EXISTS refunds (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        refund_number  TEXT UNIQUE NOT NULL,
+        transaction_id INTEGER NOT NULL,
+        amount         REAL NOT NULL,
+        method         TEXT NOT NULL DEFAULT 'CASH',
+        reason         TEXT NOT NULL,
+        cashier_id     INTEGER NOT NULL,
+        approved_by    INTEGER,
+        shift_id       INTEGER,
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (transaction_id) REFERENCES transactions(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS refund_items (
+        id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+        refund_id           INTEGER NOT NULL,
+        transaction_item_id INTEGER NOT NULL,
+        product_id          INTEGER NOT NULL,
+        quantity            INTEGER NOT NULL,
+        amount              REAL NOT NULL,
+        restock             INTEGER DEFAULT 1,
+        FOREIGN KEY (refund_id) REFERENCES refunds(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        cashier_id  INTEGER,
+        action      TEXT NOT NULL,
+        entity      TEXT,
+        entity_id   INTEGER,
+        details     TEXT,
+        ip          TEXT,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+    `);
+
+    // Hidden product used to record custom-priced "Misc" items on receipts
+    db.prepare(`INSERT OR IGNORE INTO products
+      (barcode,name,category,cost_price,retail_price,stock_quantity,low_stock_threshold,unit,is_active,track_stock)
+      VALUES ('MISC','Miscellaneous Item','General',0,0,0,0,'pcs',0,0)`).run();
+
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('vat_number', '');
+    is.run('max_cashier_discount', '10');
+    is.run('allow_negative_stock', '0');
+    is.run('require_shift', '1');
+  },
+
+  // v2 — Phase 2: offline sales, till names, network printers, customer display
+  () => {
+    db.exec(`
+      ALTER TABLE transactions ADD COLUMN is_offline      INTEGER DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN offline_receipt TEXT;
+      ALTER TABLE transactions ADD COLUMN till            TEXT;
+      CREATE INDEX IF NOT EXISTS idx_txn_offline_receipt ON transactions(offline_receipt);
+    `);
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('printers', '[]');
+    is.run('display_message', 'Welcome to JilMart!');
+  },
+
+  // v3 — Phase 3: weighed items, packs, promotions, customers & loyalty,
+  //               suppliers & purchase orders, batches & expiry
+  () => {
+    db.exec(`
+      ALTER TABLE products ADD COLUMN is_weighed  INTEGER DEFAULT 0;
+      ALTER TABLE products ADD COLUMN plu         TEXT;
+      ALTER TABLE products ADD COLUMN supplier_id INTEGER;
+      CREATE INDEX IF NOT EXISTS idx_products_plu ON products(plu);
+
+      CREATE TABLE IF NOT EXISTS product_packs (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL,
+        barcode    TEXT UNIQUE NOT NULL,
+        name       TEXT NOT NULL,
+        qty        INTEGER NOT NULL,
+        price      REAL,
+        FOREIGN KEY (product_id) REFERENCES products(id)
+      );
+
+      ALTER TABLE transaction_items ADD COLUMN pack_id        INTEGER;
+      ALTER TABLE transaction_items ADD COLUMN units_per      REAL DEFAULT 1;
+      ALTER TABLE transaction_items ADD COLUMN promo_discount REAL DEFAULT 0;
+      ALTER TABLE transaction_items ADD COLUMN promo_name     TEXT;
+
+      CREATE TABLE IF NOT EXISTS customers (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL,
+        phone       TEXT UNIQUE NOT NULL,
+        email       TEXT DEFAULT '',
+        points      INTEGER NOT NULL DEFAULT 0,
+        total_spent REAL NOT NULL DEFAULT 0,
+        visits      INTEGER NOT NULL DEFAULT 0,
+        last_visit  TIMESTAMP,
+        notes       TEXT DEFAULT '',
+        is_active   INTEGER DEFAULT 1,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      ALTER TABLE transactions ADD COLUMN customer_id     INTEGER;
+      ALTER TABLE transactions ADD COLUMN points_earned   INTEGER DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN points_redeemed INTEGER DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN points_value    REAL DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN promo_savings   REAL DEFAULT 0;
+      CREATE INDEX IF NOT EXISTS idx_txn_customer ON transactions(customer_id);
+
+      CREATE TABLE IF NOT EXISTS promotions (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        type       TEXT NOT NULL,          -- percent | special_price | multibuy | bundle
+        scope      TEXT NOT NULL DEFAULT 'products',  -- products | category | all
+        product_ids TEXT DEFAULT '[]',
+        category   TEXT,
+        percent    REAL,
+        price      REAL,
+        buy_qty    INTEGER,
+        get_qty    INTEGER,
+        bundle_qty INTEGER,
+        starts_on  TEXT,
+        ends_on    TEXT,
+        days       TEXT,                   -- weekdays it runs, e.g. "06" = Sun+Sat
+        time_from  TEXT,
+        time_to    TEXT,
+        priority   INTEGER DEFAULT 0,
+        is_active  INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS suppliers (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL,
+        contact    TEXT DEFAULT '',
+        phone      TEXT DEFAULT '',
+        email      TEXT DEFAULT '',
+        address    TEXT DEFAULT '',
+        notes      TEXT DEFAULT '',
+        is_active  INTEGER DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS purchase_orders (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        po_number   TEXT UNIQUE NOT NULL,
+        supplier_id INTEGER NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'DRAFT',  -- DRAFT | ORDERED | PARTIAL | RECEIVED | CANCELLED
+        notes       TEXT DEFAULT '',
+        created_by  INTEGER,
+        created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        ordered_at  TIMESTAMP,
+        received_at TIMESTAMP,
+        FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS po_items (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        po_id        INTEGER NOT NULL,
+        product_id   INTEGER NOT NULL,
+        qty_ordered  REAL NOT NULL,
+        qty_received REAL NOT NULL DEFAULT 0,
+        unit_cost    REAL NOT NULL DEFAULT 0,
+        FOREIGN KEY (po_id) REFERENCES purchase_orders(id),
+        FOREIGN KEY (product_id) REFERENCES products(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS product_batches (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id    INTEGER NOT NULL,
+        batch_no      TEXT DEFAULT '',
+        expiry_date   TEXT,
+        qty_received  REAL NOT NULL,
+        qty_remaining REAL NOT NULL,
+        unit_cost     REAL,
+        po_id         INTEGER,
+        received_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (product_id) REFERENCES products(id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_batches_product ON product_batches(product_id, expiry_date);
+    `);
+
+    // Produce sold loose by the kg
+    db.prepare("UPDATE products SET is_weighed=1 WHERE unit='kg'").run();
+
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('loyalty_enabled', '1');
+    is.run('loyalty_points_per_100', '1');   // points earned per LKR 100 spent
+    is.run('loyalty_point_value', '1');      // LKR one point is worth
+    is.run('loyalty_min_redeem', '100');     // fewest points that can be used
+    is.run('scale_prefix', '20');            // scale labels: 20 PPPPP WWWWW C
+    is.run('scale_plu_digits', '5');
+    is.run('scale_value', 'weight');         // weight (grams) | price
+    is.run('scale_price_decimals', '0');     // price labels in whole rupees
+    is.run('expiry_warning_days', '30');
+  },
+
+  // v4 — Phase 4: e-receipts & SMS, payment references, supplier lead times
+  () => {
+    db.exec(`
+      ALTER TABLE transactions ADD COLUMN receipt_token TEXT;
+      ALTER TABLE transactions ADD COLUMN payment_ref   TEXT;
+      ALTER TABLE transactions ADD COLUMN card_last4    TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_receipt_token ON transactions(receipt_token);
+
+      ALTER TABLE suppliers ADD COLUMN lead_time_days INTEGER DEFAULT 3;
+
+      CREATE TABLE IF NOT EXISTS message_log (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel        TEXT NOT NULL,          -- sms
+        kind           TEXT NOT NULL,          -- receipt | summary | test
+        to_number      TEXT NOT NULL,
+        message        TEXT NOT NULL,
+        status         TEXT NOT NULL,          -- sent | failed
+        response       TEXT,
+        transaction_id INTEGER,
+        cashier_id     INTEGER,
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('sms_provider', 'none');          // none | notifylk | http
+    is.run('notify_user_id', '');
+    is.run('notify_api_key', '');
+    is.run('notify_sender_id', 'NotifyDEMO');
+    is.run('sms_http_url', '');              // e.g. https://gw/send?to={to}&msg={message}
+    is.run('sms_auto_receipt', '0');
+    is.run('public_url', '');                // address customers/owner reach the POS at
+    is.run('owner_phone', '');
+    is.run('daily_summary_time', '');        // HH:MM, empty = off
+    is.run('daily_summary_last', '');
+    is.run('lankaqr_payload', '');
+    is.run('ai_enabled', '0');
+    is.run('forecast_days', '56');
+    is.run('reorder_cover_days', '14');
+  },
+];
+
+const current = db.pragma('user_version', { simple: true });
+for (let v = current; v < migrations.length; v++) {
+  db.transaction(() => {
+    migrations[v]();
+    db.pragma(`user_version = ${v + 1}`);
+  })();
+  console.log(`  🔧 Database migrated to v${v + 1}`);
+}
+
+// Settings added after a migration first ran are filled in on every start
+{
+  const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+  is.run('scale_price_decimals', '0');
+}
+
+// Hash any PIN still stored in plain text (from older versions)
+{
+  const plain = db.prepare('SELECT id,pin FROM cashiers').all().filter(c => !isHashed(c.pin));
+  const up = db.prepare('UPDATE cashiers SET pin=? WHERE id=?');
+  db.transaction(() => plain.forEach(c => up.run(hashPin(c.pin), c.id)))();
+  if (plain.length) console.log(`  🔐 Secured ${plain.length} plain-text PIN(s)`);
+}
+
+// Drop expired login sessions
+db.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
 
 module.exports = db;

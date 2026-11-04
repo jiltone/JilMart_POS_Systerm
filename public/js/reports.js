@@ -12,19 +12,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('hist-date').value   = today;
   document.getElementById('monthly-picker').value = today.slice(0, 7);
   document.getElementById('tp-to').value   = today;
-  document.getElementById('tp-from').value = new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
+  document.getElementById('tp-from').value = App.isoDate(new Date(Date.now() - 30*86400000));
 
   await loadDashboard();
   await loadDailyReport(today);
   await loadWeeklyReport();
   bindEvents();
+
+  // Live dashboard: refresh today's figures whenever any till makes a sale
+  App.on('sale', App.debounce(() => {
+    loadDashboard();
+    const d = document.getElementById('report-date').value;
+    if (d === App.todayISO()) loadDailyReport(d);
+  }, 2000));
 });
 
 // ── Dashboard stats ───────────────────────────────────────────────────────────
 async function loadDashboard() {
   try {
     const d = await App.api.get('/api/reports/dashboard');
-    document.getElementById('stat-revenue').textContent  = App.fmt(d.today.revenue);
+    document.getElementById('stat-revenue').textContent  = App.fmt(d.today.revenue - (d.today.refunds || 0));
     document.getElementById('stat-txn').textContent      = d.today.count;
     document.getElementById('stat-lowstock').textContent = d.lowStock;
 
@@ -34,7 +41,8 @@ async function loadDashboard() {
     const diff = d.today.revenue - d.yesterday.revenue;
     const pct  = d.yesterday.revenue > 0 ? (diff / d.yesterday.revenue * 100).toFixed(1) : 0;
     const meta = document.getElementById('stat-revenue-meta');
-    meta.textContent = `${diff >= 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs yesterday`;
+    meta.textContent = `${diff >= 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs yesterday` +
+      (d.today.refunds > 0 ? ` · refunds ${App.fmt(d.today.refunds)}` : '');
     meta.className   = 'stat-meta ' + (diff >= 0 ? 'up' : 'down');
   } catch {}
 }
@@ -248,11 +256,13 @@ async function loadHistory(date) {
     const PMETA = { CASH:'💵', CARD:'💳', MOBILE:'📱', SPLIT:'⚡' };
     tbody.innerHTML = txns.map(t => `
       <tr>
-        <td class="mono" style="font-size:11px">${App.esc(t.receipt_number)}</td>
+        <td class="mono" style="font-size:11px">${App.esc(t.receipt_number)}${t.till ? ` <span style="color:var(--text-4)">${App.esc(t.till)}</span>` : ''}
+          ${t.is_offline ? `<div style="font-size:10px;color:var(--warning)" title="Made while the till was offline">📴 ${App.esc(t.offline_receipt || 'offline')}</div>` : ''}</td>
         <td style="color:var(--text-3)">${App.fmtTime(t.created_at)}</td>
         <td>${App.esc(t.cashier_name || '—')}</td>
-        <td>${PMETA[t.payment_method]||''} ${t.payment_method}</td>
-        <td class="text-right fw-600">${App.fmt(t.total_amount)}</td>
+        <td>${PMETA[t.payment_method]||''} ${t.payment_method}
+          ${t.status && t.status !== 'COMPLETED' ? `<span class="ret-status ${t.status}">${t.status.replace('_',' ')}</span>` : ''}</td>
+        <td class="text-right fw-600" style="${t.status === 'VOIDED' ? 'text-decoration:line-through;color:var(--text-4)' : ''}">${App.fmt(t.total_amount)}</td>
         <td class="text-right text-danger">${t.discount_applied > 0 ? App.fmt(t.discount_applied) : '—'}</td>
         <td class="text-center">
           <button class="btn btn-secondary btn-sm" onclick="showTxnDetail(${t.id})">View</button>
@@ -291,6 +301,9 @@ async function showTxnDetail(id) {
         <div class="receipt-totals-row"><span>Subtotal</span><span>${App.fmt(t.subtotal)}</span></div>
         ${t.discount_applied > 0 ? `<div class="receipt-totals-row" style="color:var(--danger)"><span>Discount</span><span>- ${App.fmt(t.discount_applied)}</span></div>` : ''}
         <div class="receipt-grand-total"><span>TOTAL</span><span>${App.fmt(t.total_amount)}</span></div>
+        ${t.tax_amount > 0 ? `<div class="receipt-totals-row"><span>incl. VAT</span><span>${App.fmt(t.tax_amount)}</span></div>` : ''}
+        ${t.status === 'VOIDED' ? `<div class="receipt-totals-row" style="color:var(--danger)"><span>VOIDED</span><span>${App.esc(t.void_reason || '')}</span></div>` : ''}
+        ${(t.refunds || []).map(r => `<div class="receipt-totals-row" style="color:var(--danger)"><span>Refund ${App.esc(r.refund_number)} (${App.esc(r.reason)})</span><span>- ${App.fmt(r.amount)}</span></div>`).join('')}
       </div>`;
     App.openModal('modal-txn-detail');
   } catch (e) { App.toast('Failed to load transaction', 'error'); }

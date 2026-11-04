@@ -770,3 +770,93 @@ a { color: inherit; text-decoration: none; }
   border-radius: 50%; animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Shifts & returns ─────────────────────────────────────────────────────── */
+.shift-badge {
+  background: var(--primary-light); color: var(--primary-dark);
+  border-radius: 999px; padding: 3px 10px; font-weight: 600; font-size: 11px;
+}
+.topbar-meta .btn .kbd { padding: 0 4px; font-size: 10px; margin-left: 2px; }
+.ret-status { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
+.ret-status.COMPLETED      { background: var(--primary-light); color: var(--primary-dark); }
+.ret-status.PARTIAL_REFUND { background: var(--warning-light); color: #92400E; }
+.ret-status.REFUNDED,
+.ret-status.VOIDED         { background: var(--danger-light);  color: var(--danger); }
+.ret-qty { width: 64px; }
+
+/* ── Connection status (Phase 2) ──────────────────────────────────────────── */
+.net-status {
+  border: none; cursor: pointer; border-radius: 999px; padding: 3px 10px;
+  font-weight: 600; font-size: 11px; white-space: nowrap;
+}
+.net-status.online  { background: var(--primary-light); color: var(--primary-dark); }
+.net-status.syncing { background: var(--warning-light); color: #92400E; }
+.net-status.offline { background: var(--danger-light);  color: var(--danger); animation: net-pulse 1.6s ease-in-out infinite; }
+@keyframes net-pulse { 50% { opacity: .55; } }
+.topbar-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.topbar-meta { gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.topbar-meta > * { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 1500px) { .topbar-meta .receipt-no { display: none; } }
+
+/* ── Phase 3: promotions, customer bar ────────────────────────────────────── */
+.promo-tag { font-size: 11px; color: var(--primary-dark); font-weight: 600; margin-top: 2px; }
+.was-price { font-size: 10px; color: var(--text-4); text-decoration: line-through; font-weight: 400; }
+.customer-bar { padding: 8px 12px 0; }
+.cust-add {
+  width: 100%; border: 1.5px dashed var(--border-dark); background: var(--surface); color: var(--text-2);
+  border-radius: var(--radius); padding: 8px 10px; cursor: pointer; font-size: 13px; font-weight: 600;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.cust-add span { font-size: 11px; color: var(--text-4); font-weight: 400; }
+.cust-add:hover { border-color: var(--primary); color: var(--primary-dark); }
+.cust-on {
+  display: flex; align-items: center; gap: 8px; background: var(--primary-xlight);
+  border: 1.5px solid var(--primary-light); border-radius: var(--radius); padding: 6px 10px;
+}
+.cust-who { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.cust-who strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cust-who span, .cust-sub { font-size: 11px; color: var(--text-3); }
+.cust-pts { font-size: 11px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cust-x { border: none; background: none; cursor: pointer; color: var(--text-4); font-size: 14px; }
+.cust-results { margin: 10px 0; max-height: 260px; overflow-y: auto; }
+.cust-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 9px 10px; border-radius: var(--radius); cursor: pointer; border: 1px solid var(--border); margin-bottom: 6px;
+}
+.cust-row:hover { border-color: var(--primary); background: var(--primary-xlight); }
+.cust-empty { text-align: center; color: var(--text-4); font-size: 13px; padding: 14px; }
+.cust-new { border-top: 1px solid var(--border); padding-top: 12px; }
+
+/* ── Phase 3 management pages ─────────────────────────────────────────────── */
+.pick-results { position: relative; }
+.pick-results .pick-list {
+  position: absolute; z-index: 20; left: 0; right: 0; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg); max-height: 240px; overflow-y: auto;
+}
+.pick-item { padding: 8px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pick-item:hover { background: var(--primary-xlight); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  background: var(--primary-light); color: var(--primary-dark); border-radius: 999px; padding: 4px 6px 4px 10px;
+  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;
+}
+.chip button { border: none; background: none; cursor: pointer; color: var(--primary-dark); font-size: 12px; }
+.day-picks { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+.day-picks label { display: flex; gap: 4px; align-items: center; }
+.status-pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
+.status-pill.green  { background: var(--primary-light); color: var(--primary-dark); }
+.status-pill.amber  { background: var(--warning-light); color: #92400E; }
+.status-pill.blue   { background: var(--info-light);    color: #1D4ED8; }
+.status-pill.grey   { background: var(--surface2);      color: var(--text-3); }
+.status-pill.red    { background: var(--danger-light);  color: var(--danger); }
+.data-table input.form-input { height: 32px; }
+.cart-table .col-price, .cart-table .col-total { white-space: nowrap; }
+#pov-body .data-table td:first-child { min-width: 160px; }
+
+/* ── Phase 4: LankaQR, e-receipt QR ───────────────────────────────────────── */
+.lankaqr-box { text-align: center; margin-top: 12px; padding: 12px; border: 1.5px solid var(--border); border-radius: var(--radius); }
+.lankaqr-title { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.lankaqr-box svg { width: 220px; height: 220px; }
+.lankaqr-note { font-size: 11px; color: var(--text-3); margin-top: 6px; }
+.receipt-qr { text-align: center; padding: 6px 0 12px; font-family: 'Courier New', monospace; font-size: 11px; background: #fff; color: #111; }
+.receipt-qr svg { width: 120px; height: 120px; display: block; margin: 4px auto; }

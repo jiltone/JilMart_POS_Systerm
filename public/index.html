@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#10B981">
+  <link rel="icon" href="/icons/icon-192.png">
   <title>JilMart POS — Checkout</title>
   <link rel="stylesheet" href="/css/main.css">
   <style>
@@ -82,6 +85,11 @@
         <span class="nav-icon">📦</span>
         <span>Inventory</span>
       </a>
+      <a href="/promotions"><span class="nav-icon">🏷️</span><span>Promotions</span></a>
+      <a href="/purchasing"><span class="nav-icon">🚚</span><span>Purchasing</span></a>
+      <a href="/customers"><span class="nav-icon">👥</span><span>Customers</span></a>
+      <a href="/insights"><span class="nav-icon">🧠</span><span>Insights</span></a>
+      <a href="/owner"><span class="nav-icon">📱</span><span>Owner view</span></a>
       <a href="/reports">
         <span class="nav-icon">📊</span>
         <span>Reports</span>
@@ -109,6 +117,11 @@
       <button class="topbar-toggle" id="sidebar-toggle" title="Toggle sidebar (F1)">☰</button>
       <div class="topbar-title">New Transaction</div>
       <div class="topbar-meta">
+        <button class="net-status online" id="net-status" title="Connection to the server">● Online</button>
+        <span class="shift-badge" id="shift-badge" style="display:none"></span>
+        <button class="btn btn-secondary btn-sm" id="btn-returns" title="Returns / void / reprint (F8)">↩ Returns <span class="kbd">F8</span></button>
+        <button class="btn btn-secondary btn-sm" id="btn-close-shift" style="display:none">🔒 Close Shift</button>
+        <button class="btn btn-secondary btn-sm" id="btn-till-setup" title="Printer, drawer, customer display">⚙ Till</button>
         <span class="receipt-no" id="current-receipt-no">RCP---------</span>
         <span class="topbar-time" id="clock"></span>
       </div>
@@ -116,7 +129,7 @@
 
     <!-- Low stock alert -->
     <div id="low-stock-banner" class="low-stock-banner" style="display:none">
-      ⚠️ <strong id="low-stock-count">0</strong> products are low on stock.
+      ⚠️ <strong id="low-stock-count">0</strong> products are low on stock<span id="expiring-note"></span>.
       <a href="/inventory?filter=lowstock">View inventory →</a>
     </div>
 
@@ -134,6 +147,7 @@
             <span><span class="kbd">F3</span> Search</span>
             <span><span class="kbd">F4</span> Cash Pay</span>
             <span><span class="kbd">F5</span> Card Pay</span>
+            <span><span class="kbd">F8</span> Returns</span>
             <span><span class="kbd">Del</span> Clear Cart</span>
           </div>
         </div>
@@ -164,7 +178,8 @@
           <span>Subtotal: <strong id="footer-subtotal">LKR 0.00</strong></span>
         </div>
         <div class="cart-footer-actions">
-          <button class="btn-hold" id="btn-hold" title="Put on hold">⏸ Hold</button>
+          <button class="btn-hold" id="btn-hold" title="Park this cart (F9)">⏸ Hold</button>
+          <button class="btn-hold" id="btn-recall" title="Bring back a parked cart (F10)">▶ Recall <span id="held-count"></span></button>
           <button class="btn-clear" id="btn-clear-cart" title="Clear cart (Del)">✕ Clear</button>
         </div>
       </div>
@@ -183,6 +198,14 @@
           <span>Subtotal</span>
           <strong id="disp-subtotal">LKR 0.00</strong>
         </div>
+        <div class="total-row" id="disp-promo-row" style="display:none">
+          <span>Promotions</span>
+          <strong id="disp-promo" style="color:#34D399">- LKR 0.00</strong>
+        </div>
+        <div class="total-row" id="disp-points-row" style="display:none">
+          <span>Points</span>
+          <strong id="disp-points" style="color:#FBBF24">- LKR 0.00</strong>
+        </div>
         <div class="total-row" id="disp-discount-row" style="display:none">
           <span>Discount</span>
           <strong id="disp-discount" style="color:#F87171">- LKR 0.00</strong>
@@ -194,6 +217,9 @@
         <span class="discount-suffix">%</span>
       </div>
     </div>
+
+    <!-- Customer / loyalty -->
+    <div class="customer-bar" id="customer-bar"></div>
 
     <!-- Product search -->
     <div class="search-section">
@@ -284,9 +310,15 @@
         <span>💳</span>
         <span>Present card to the terminal and confirm the transaction there.</span>
       </div>
-      <div class="form-group mt-12">
-        <label class="form-label">Reference / Approval Code (optional)</label>
-        <input type="text" class="form-input" id="card-ref" placeholder="e.g. AUTH-123456">
+      <div style="display:flex;gap:8px" class="mt-12">
+        <div class="form-group" style="flex:2">
+          <label class="form-label">Approval code (from the slip)</label>
+          <input type="text" class="form-input" id="card-ref" placeholder="e.g. 123456" maxlength="40" autocomplete="off">
+        </div>
+        <div class="form-group" style="flex:1">
+          <label class="form-label">Card last 4</label>
+          <input type="text" class="form-input" id="card-last4" placeholder="1234" maxlength="4" inputmode="numeric" autocomplete="off">
+        </div>
       </div>
     </div>
     <div class="modal-footer">
@@ -308,7 +340,12 @@
         <div class="payment-due-label">Total Due</div>
         <div class="payment-due-amount" id="mobile-due">LKR 0.00</div>
       </div>
-      <div class="alert alert-success mt-12">
+      <div id="lankaqr-box" class="lankaqr-box" style="display:none">
+        <div class="lankaqr-title">Scan with any LankaQR banking app</div>
+        <div id="lankaqr-code"></div>
+        <div class="lankaqr-note">The amount is filled in for the customer. Wait for the "payment successful" message on their phone.</div>
+      </div>
+      <div class="alert alert-success mt-12" id="mobile-plain-note">
         <span>📱</span>
         <span>Customer should complete the payment via their mobile app. Confirm once received.</span>
       </div>
@@ -318,7 +355,7 @@
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-secondary" onclick="App.closeModal('modal-mobile')">Cancel</button>
+      <button class="btn btn-secondary" onclick="App.closeModal('modal-mobile'); sendCartToDisplay()">Cancel</button>
       <button class="btn btn-primary btn-lg" id="btn-process-mobile">✔ Confirm Mobile Pay</button>
     </div>
   </div>
@@ -376,7 +413,8 @@
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" id="btn-close-receipt2">Close</button>
-      <button class="btn btn-outline-primary" onclick="window.print()">🖨️ Print</button>
+      <button class="btn btn-outline-primary" onclick="printReceipt()">🖨️ Print</button>
+      <button class="btn btn-outline-primary" id="btn-send-receipt" onclick="openSendReceipt()">📱 Send</button>
       <button class="btn btn-primary" id="btn-new-sale">✚ New Sale</button>
     </div>
   </div>
@@ -480,10 +518,266 @@
   </div>
 </div>
 
+<!-- Open shift -->
+<div class="modal-backdrop" id="modal-open-shift">
+  <div class="modal modal-sm">
+    <div class="modal-header"><div class="modal-title">🟢 Start Your Shift</div></div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:var(--text-3);margin-bottom:12px">
+        Count the cash in your drawer before you start selling.
+      </p>
+      <div class="form-group">
+        <label class="form-label">Opening cash (float) — LKR</label>
+        <input type="number" class="form-input" id="open-float" min="0" step="0.01" placeholder="e.g. 5000">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="App.logout()">Log out</button>
+      <button class="btn btn-primary" id="btn-start-shift">Start Shift</button>
+    </div>
+  </div>
+</div>
+
+<!-- Close shift -->
+<div class="modal-backdrop" id="modal-close-shift">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <div class="modal-title">🔒 Close Shift</div>
+      <button class="modal-close" onclick="App.closeModal('modal-close-shift')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:13px;color:var(--text-3);margin-bottom:12px">
+        Count all the cash in your drawer and enter the total. The system will compare it with the expected amount.
+      </p>
+      <div class="form-group mb-12">
+        <label class="form-label">Counted cash — LKR <span class="required">*</span></label>
+        <input type="number" class="form-input" id="close-counted" min="0" step="0.01">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Notes</label>
+        <input type="text" class="form-input" id="close-notes" maxlength="200" placeholder="Optional">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="App.closeModal('modal-close-shift')">Cancel</button>
+      <button class="btn btn-danger" id="btn-confirm-close-shift">Close Shift &amp; Print Z-Report</button>
+    </div>
+  </div>
+</div>
+
+<!-- Printable document (Z-report, refund slip, reprint) -->
+<div class="modal-backdrop" id="modal-doc">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title" id="doc-title">Report</div>
+      <button class="modal-close" id="btn-doc-close">✕</button>
+    </div>
+    <div class="modal-body"><div id="doc-content" class="receipt-paper"></div></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline-primary" id="btn-doc-print">🖨️ Print</button>
+      <button class="btn btn-primary" id="btn-doc-done">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Returns / void / reprint (F8) -->
+<div class="modal-backdrop" id="modal-returns">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <div class="modal-title">↩ Returns, Void &amp; Reprint</div>
+      <button class="modal-close" onclick="App.closeModal('modal-returns')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input type="text" class="form-input" id="ret-receipt" placeholder="Scan or type receipt number, e.g. RCP-20261104-0012" style="flex:1">
+        <button class="btn btn-primary" id="btn-ret-find">Find</button>
+      </div>
+      <div id="ret-result"></div>
+    </div>
+    <div class="modal-footer" id="ret-actions" style="display:none">
+      <button class="btn btn-secondary" id="btn-ret-reprint">🖨️ Reprint</button>
+      <button class="btn btn-danger" id="btn-ret-void">⛔ Void Whole Sale</button>
+      <button class="btn btn-primary" id="btn-ret-refund">↩ Refund Selected</button>
+    </div>
+  </div>
+</div>
+
+<!-- Send e-receipt -->
+<div class="modal-backdrop" id="modal-send">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <div class="modal-title">📱 Send receipt</div>
+      <button class="modal-close" onclick="App.closeModal('modal-send')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Customer's mobile number</label>
+        <input type="tel" class="form-input" id="send-phone" placeholder="07X XXX XXXX" style="font-size:18px;height:44px">
+      </div>
+      <div class="form-hint" id="send-hint" style="margin-top:8px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="btn-send-wa">💬 WhatsApp</button>
+      <button class="btn btn-primary" id="btn-send-sms">✉️ Send SMS</button>
+    </div>
+  </div>
+</div>
+
+<!-- Customer (loyalty) -->
+<div class="modal-backdrop" id="modal-customer">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title">👤 Customer</div>
+      <button class="modal-close" onclick="App.closeModal('modal-customer')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="text" class="form-input" id="cust-search" placeholder="Phone number or name…" autocomplete="off">
+      <div id="cust-results" class="cust-results"></div>
+      <div class="cust-new">
+        <div style="font-weight:600;font-size:13px;margin-bottom:8px">New customer</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input type="text" class="form-input" id="cust-new-name" placeholder="Name" style="flex:2;min-width:140px">
+          <input type="tel" class="form-input" id="cust-new-phone" placeholder="07X XXX XXXX" style="flex:1;min-width:130px">
+          <button class="btn btn-primary" id="btn-cust-create">+ Add</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Weigh item -->
+<div class="modal-backdrop" id="modal-weigh">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <div class="modal-title">⚖ <span id="weigh-name"></span></div>
+      <button class="modal-close" onclick="App.closeModal('modal-weigh')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="color:var(--text-3);font-size:13px;margin-bottom:10px" id="weigh-price"></div>
+      <div class="form-group">
+        <label class="form-label">Weight (kg)</label>
+        <div style="display:flex;gap:8px">
+          <input type="number" class="form-input" id="weigh-kg" min="0.001" step="0.001" placeholder="e.g. 1.250"
+                 style="font-size:20px;height:48px;flex:1">
+          <button class="btn btn-secondary" id="btn-weigh-scale">⚖ Read scale</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:16px">
+        <span>Price</span><strong id="weigh-total">LKR 0.00</strong>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="App.closeModal('modal-weigh')">Cancel</button>
+      <button class="btn btn-primary" id="btn-weigh-add">Add to cart</button>
+    </div>
+  </div>
+</div>
+
+<!-- Held carts (F10) -->
+<div class="modal-backdrop" id="modal-recall">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title">▶ Parked Carts</div>
+      <button class="modal-close" onclick="App.closeModal('modal-recall')">✕</button>
+    </div>
+    <div class="modal-body"><div id="recall-list"></div></div>
+  </div>
+</div>
+
+<!-- Till setup -->
+<div class="modal-backdrop" id="modal-till">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title">⚙ Till Setup <span style="font-size:12px;color:var(--text-4);font-weight:400">(saved on this computer)</span></div>
+      <button class="modal-close" onclick="App.closeModal('modal-till')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label">Till name</label>
+          <input type="text" class="form-input" id="till-name" maxlength="8" placeholder="e.g. T1">
+          <div class="form-hint">Shown on receipts and reports.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Print receipts with</label>
+          <select class="form-select" id="till-mode">
+            <option value="browser">Windows printer (print dialog / silent)</option>
+            <option value="network">Network printer (IP address)</option>
+            <option value="serial">USB / COM printer (direct)</option>
+          </select>
+        </div>
+        <div class="form-group span-2" id="till-network-row">
+          <label class="form-label">Network printer</label>
+          <select class="form-select" id="till-printer"></select>
+          <div class="form-hint">Admins add printers in Settings → Printers.</div>
+        </div>
+        <div class="form-group span-2" id="till-serial-row">
+          <label class="form-label">USB / COM printer</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-secondary btn-sm" id="btn-till-connect">🔌 Connect printer</button>
+            <select class="form-select" id="till-baud" style="width:auto">
+              <option>9600</option><option>19200</option><option>38400</option><option>115200</option>
+            </select>
+            <span id="till-serial-state" style="font-size:12px;color:var(--text-3)"></span>
+          </div>
+        </div>
+        <div class="form-group span-2">
+          <label class="form-label">Weighing scale (USB / COM) — optional</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" id="btn-till-scale">⚖ Connect scale</button>
+            <select class="form-select" id="till-scale-baud" style="width:auto">
+              <option>2400</option><option>4800</option><option selected>9600</option><option>19200</option>
+            </select>
+            <select class="form-select" id="till-scale-cmd" style="width:auto" title="Some scales only send the weight when asked">
+              <option value="">Scale sends weight by itself</option>
+              <option value="W">Ask with "W"</option>
+              <option value="ENQ">Ask with ENQ</option>
+              <option value="P">Ask with "P"</option>
+            </select>
+            <span id="till-scale-state" style="font-size:12px;color:var(--text-3)"></span>
+          </div>
+          <div class="form-hint">Weighed products open a weighing box; with a scale connected the weight is read automatically.</div>
+        </div>
+        <label class="form-group" style="flex-direction:row;gap:8px;align-items:center;display:flex">
+          <input type="checkbox" id="till-autoprint"> Print receipt automatically after each sale
+        </label>
+        <label class="form-group" style="flex-direction:row;gap:8px;align-items:center;display:flex">
+          <input type="checkbox" id="till-drawer"> Open cash drawer on cash sales
+        </label>
+      </div>
+      <div id="till-browser-hint" class="form-hint" style="margin-top:10px">
+        With the Windows printer, receipts print without the dialog when the till is opened with the
+        JilMart Till launcher. To open the drawer, turn on <em>"Open cash drawer"</em> in the printer's
+        Windows driver settings.
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+        <button class="btn btn-secondary btn-sm" id="btn-till-test">🧾 Test print</button>
+        <button class="btn btn-secondary btn-sm" id="btn-till-drawer">💰 Open drawer (no sale)</button>
+        <button class="btn btn-secondary btn-sm" id="btn-till-display">🖥 Open customer display</button>
+      </div>
+      <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:12px;font-size:12px;color:var(--text-3)">
+        <strong>Set up a new till:</strong> download the launcher on that computer and double-click it.
+        It opens the POS full-screen with silent printing and offline mode.<br>
+        <a href="/till-launcher.bat" download>⬇ JilMart Till launcher</a> ·
+        <a href="/till-launcher.bat?kiosk=1" download>⬇ Kiosk version (locked full-screen)</a>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="App.closeModal('modal-till')">Cancel</button>
+      <button class="btn btn-primary" id="btn-till-save">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- Print area -->
 <div class="print-only" id="print-area"></div>
 
 <script src="/js/app.js"></script>
+<script src="/vendor/qrcode.js"></script>
+<script src="/js/lankaqr.js"></script>
+<script src="/js/pricing.js"></script>
+<script src="/js/printer.js"></script>
+<script src="/js/offline.js"></script>
 <script src="/js/checkout.js"></script>
 </body>
 </html>

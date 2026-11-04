@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#10B981">
+  <link rel="icon" href="/icons/icon-192.png">
   <title>JilMart POS — Inventory</title>
   <link rel="stylesheet" href="/css/main.css">
 </head>
@@ -49,6 +52,11 @@
       <a href="/"><span class="nav-icon">⊞</span><span>Checkout</span></a>
       <div class="nav-section">Management</div>
       <a href="/inventory" class="active"><span class="nav-icon">📦</span><span>Inventory</span></a>
+      <a href="/promotions"><span class="nav-icon">🏷️</span><span>Promotions</span></a>
+      <a href="/purchasing"><span class="nav-icon">🚚</span><span>Purchasing</span></a>
+      <a href="/customers"><span class="nav-icon">👥</span><span>Customers</span></a>
+      <a href="/insights"><span class="nav-icon">🧠</span><span>Insights</span></a>
+      <a href="/owner"><span class="nav-icon">📱</span><span>Owner view</span></a>
       <a href="/reports"><span class="nav-icon">📊</span><span>Reports</span></a>
       <a href="/settings"><span class="nav-icon">⚙️</span><span>Settings</span></a>
     </nav>
@@ -80,6 +88,7 @@
           <p id="product-count-label">Loading…</p>
         </div>
         <div class="page-header-actions">
+          <button class="btn btn-secondary" id="btn-expiry">⏰ Expiry <span id="expiry-count" class="badge badge-warning" style="display:none"></span></button>
           <button class="btn btn-secondary" id="btn-export-csv">📥 Export CSV</button>
           <button class="btn btn-primary" id="btn-add-product">+ Add Product</button>
         </div>
@@ -195,6 +204,21 @@
           <input type="number" class="form-input" id="p-threshold" placeholder="10" min="0" value="10">
         </div>
         <div class="form-group">
+          <label class="form-label">Sold by weight</label>
+          <label style="display:flex;gap:8px;align-items:center;height:36px;font-size:13px">
+            <input type="checkbox" id="p-weighed"> Weighed at the till (price is per kg)
+          </label>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Scale PLU</label>
+          <input type="text" class="form-input" id="p-plu" maxlength="6" inputmode="numeric" placeholder="e.g. 123">
+          <div class="form-hint">The item number set on the label scale, for scale-printed barcodes.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Supplier</label>
+          <select class="form-select" id="p-supplier"><option value="">—</option></select>
+        </div>
+        <div class="form-group">
           <label class="form-label">Margin</label>
           <div class="form-input" id="p-margin-display" style="background:var(--surface2);display:flex;align-items:center;font-weight:700;color:var(--primary-dark)">—</div>
         </div>
@@ -203,6 +227,63 @@
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="App.closeModal('modal-product')">Cancel</button>
       <button class="btn btn-primary" id="btn-save-product">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Packs (box / case barcodes) -->
+<div class="modal-backdrop" id="modal-packs">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title">📦 Pack sizes — <span id="packs-product"></span></div>
+      <button class="modal-close" onclick="App.closeModal('modal-packs')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="form-hint" style="margin-bottom:10px">Give a box or case its own barcode. Scanning it sells the whole pack and takes that many units from stock.</p>
+      <table class="data-table"><thead><tr><th>Barcode</th><th>Name</th><th class="text-right">Units</th><th class="text-right">Price</th><th></th></tr></thead>
+        <tbody id="packs-tbody"></tbody></table>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:end">
+        <div style="flex:2;min-width:140px"><label class="form-label">Barcode</label><input type="text" class="form-input" id="pk-barcode"></div>
+        <div style="flex:2;min-width:120px"><label class="form-label">Name</label><input type="text" class="form-input" id="pk-name" placeholder="Box of 12"></div>
+        <div style="width:80px"><label class="form-label">Units</label><input type="number" class="form-input" id="pk-qty" min="2" step="1" value="12"></div>
+        <div style="width:120px"><label class="form-label">Price (opt.)</label><input type="number" class="form-input" id="pk-price" min="0" step="0.01" placeholder="units × price"></div>
+        <button class="btn btn-primary" id="btn-add-pack">+ Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Batches of one product -->
+<div class="modal-backdrop" id="modal-batches">
+  <div class="modal modal-md">
+    <div class="modal-header">
+      <div class="modal-title">🗓 Batches — <span id="batches-product"></span></div>
+      <button class="modal-close" onclick="App.closeModal('modal-batches')">✕</button>
+    </div>
+    <div class="modal-body">
+      <table class="data-table"><thead><tr><th>Batch</th><th>Expiry</th><th class="text-right">Received</th><th class="text-right">Left</th><th>From</th><th></th></tr></thead>
+        <tbody id="batches-tbody"></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- Expiry report -->
+<div class="modal-backdrop" id="modal-expiry">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <div class="modal-title">⏰ Expiring stock</div>
+      <button class="modal-close" onclick="App.closeModal('modal-expiry')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:13px">
+        Show batches expiring within
+        <select class="form-select" id="expiry-days" style="width:auto">
+          <option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option>
+          <option value="60">60 days</option><option value="90">90 days</option>
+        </select>
+      </div>
+      <table class="data-table"><thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th class="text-right">Days</th><th class="text-right">Qty left</th><th></th></tr></thead>
+        <tbody id="expiry-tbody"></tbody></table>
     </div>
   </div>
 </div>
@@ -224,6 +305,25 @@
         <label class="form-label">Adjustment (+/−)</label>
         <input type="number" class="form-input" id="stock-adj" placeholder="e.g. 50 or -10">
         <div class="form-hint">Use positive to add stock, negative to reduce</div>
+      </div>
+      <div class="form-group mb-12" id="stock-batch-row" style="display:none">
+        <div style="display:flex;gap:8px">
+          <div style="flex:1"><label class="form-label">Batch no. (optional)</label><input type="text" class="form-input" id="stock-batch" maxlength="40"></div>
+          <div style="flex:1"><label class="form-label">Expiry date (optional)</label><input type="date" class="form-input" id="stock-expiry"></div>
+        </div>
+      </div>
+      <div class="form-group mb-12">
+        <label class="form-label">Reason <span class="required">*</span></label>
+        <select class="form-select" id="stock-reason">
+          <option value="">— choose —</option>
+          <option>Goods received</option>
+          <option>Stock count correction</option>
+          <option>Damaged</option>
+          <option>Expired</option>
+          <option>Theft / missing</option>
+          <option>Returned to supplier</option>
+          <option>Other</option>
+        </select>
       </div>
       <input type="hidden" id="stock-product-id">
     </div>
