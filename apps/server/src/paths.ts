@@ -1,0 +1,10 @@
+import path from 'path';
+
+// apps/server/src (or apps/server/dist after a build) -> repository root
+export const ROOT = path.resolve(__dirname, '..', '..', '..');
+
+// Live data stays outside the code so moving or updating the code never
+// touches it. The desktop app will point these at the user's app-data folder.
+export const DATA_DIR   = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'database'));
+export const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+export const ENV_FILE   = path.join(ROOT, '.env');

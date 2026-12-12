@@ -1,0 +1,33 @@
+{
+  "name": "@jilmart/server",
+  "version": "2.0.0-dev",
+  "private": true,
+  "description": "JilMart POS server: API, database, current POS screens",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "backup": "tsx scripts/backup.ts",
+    "make-icons": "node scripts/make-icons.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.4.0",
+    "@jilmart/shared": "*",
+    "better-sqlite3": "^9.6.0",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.2",
+    "qrcode-generator": "^2.0.4",
+    "tsx": "^4.19.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/express": "^4.17.25",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@jilmart/shared",
+  "version": "2.0.0-dev",
+  "private": true,
+  "description": "Code shared by the JilMart server, POS screens and apps: pricing engine, LankaQR",
+  "main": "pricing.js",
+  "types": "pricing.d.ts",
+  "files": ["*.js", "*.d.ts"]
+}

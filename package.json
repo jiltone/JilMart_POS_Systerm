@@ -1,22 +1,21 @@
 {
   "name": "jilmart-pos",
-  "version": "1.1.0",
-  "description": "JilMart Supermarket Point of Sale system",
-  "main": "server.js",
+  "version": "2.0.0-dev",
+  "description": "JilMart Supermarket Point of Sale",
   "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "backup": "node scripts/backup.js"
+    "start": "npm run start -w @jilmart/server",
+    "dev": "npm run dev -w @jilmart/server",
+    "backup": "npm run backup -w @jilmart/server",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
   },
   "engines": {
-    "node": ">=18"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.4.0",
-    "better-sqlite3": "^9.6.0",
-    "dotenv": "^16.6.1",
-    "express": "^4.22.2",
-    "qrcode-generator": "^2.0.4"
+    "node": ">=20"
   }
 }

@@ -175,15 +175,15 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 ## 🚀 Getting Started
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) v18 or higher
+- [Node.js](https://nodejs.org/) v20 or higher (v22 recommended)
 - npm (comes with Node.js)
 
 ### Installation
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-username/jilmart-pos.git
-cd jilmart-pos
+git clone https://github.com/jiltone/JilMart_POS_Systerm.git
+cd JilMart_POS_Systerm
 
 # 2. Install dependencies
 npm install
@@ -278,35 +278,46 @@ The SQLite database (`database/jilmart.db`) is created automatically on first ru
 
 ## 📁 Project Structure
 
+The code is an npm **monorepo** (workspaces). Live data is kept outside the code.
+
 ```
-jilmart-pos/
-├── server.js                   # Express entry point (port 3000)
-├── .env                        # Environment config (PORT)
-├── package.json
+JilMart_POS_Systerm/
+├── package.json              # Workspace root: npm start / dev / test / typecheck / build
+├── .env                      # Your settings (port, backup folder, API keys) — not in git
+├── database/jilmart.db       # LIVE shop data — not in git
+├── backups/                  # Automatic daily backups — not in git
 │
-├── database/
-│   └── db.js                   # SQLite schema, seed data, connection
+├── apps/
+│   └── server/               # @jilmart/server — API, database, current POS screens
+│       ├── src/
+│       │   ├── index.ts      # Starts the shop server
+│       │   ├── app.ts        # Builds the web app (used by the server, tests, desktop app)
+│       │   ├── paths.ts      # Where data, screens and .env live
+│       │   ├── types.ts      # Shared server types
+│       │   ├── db/index.ts   # SQLite connection, versioned migrations, seed data
+│       │   ├── lib/          # auth, audit, events, stock (TypeScript); insights, notify, ai… (JS, moving to TS)
+│       │   └── routes/       # REST API (JS, moving to TS)
+│       ├── public/           # Current POS screens (HTML/CSS/JS) — being rebuilt in React
+│       ├── scripts/          # backup.ts, make-icons.js
+│       └── tests/            # Vitest: unit + full API tests (each file runs its own server + fresh DB)
 │
-├── routes/
-│   ├── products.js             # Product CRUD + barcode/search API
-│   ├── transactions.js         # Transaction creation + stock deduction
-│   ├── reports.js              # Dashboard, daily/weekly/monthly analytics
-│   └── inventory.js            # Cashiers, stock adjust, quick keys, settings
+├── packages/
+│   └── shared/               # @jilmart/shared — code shared by server, tills and apps
+│       ├── pricing.js/.d.ts  # The one pricing engine (promotions, discounts, scale labels)
+│       └── lankaqr.js/.d.ts  # LankaQR static → dynamic QR
 │
-└── public/
-    ├── index.html              # Checkout screen
-    ├── inventory.html          # Inventory management
-    ├── reports.html            # Sales reports
-    ├── settings.html           # System settings
-    ├── css/
-    │   └── main.css            # Full design system (CSS variables, layout)
-    └── js/
-        ├── app.js              # Shared: API wrapper, auth, toasts, modals
-        ├── checkout.js         # Cart, barcode scanner, payments, receipt
-        ├── inventory.js        # Product CRUD, stock adjust, CSV export
-        ├── reports.js          # Charts + report tables
-        └── settings.js         # Settings, cashier & quick-key management
+└── .github/workflows/ci.yml  # Type check + tests on every push (Windows)
 ```
+
+### Developer commands
+| Command | What it does |
+|---|---|
+| `npm start` | Start the shop server |
+| `npm run dev` | Start and restart on every code change (**uses the live database** — back it up before changing `db/index.ts`) |
+| `npm test` | Run all tests (~10 s); never touches the live database |
+| `npm run typecheck` | TypeScript type check |
+| `npm run build` | Compile to `apps/server/dist` |
+| `npm run backup` | Back up the live database now |
 
 ---
 
@@ -462,15 +473,18 @@ Receipts are laid out for **ESC/POS** thermal printers: set **Settings → Recei
 
 | Layer | Technology |
 |-------|-----------|
-| Runtime | Node.js 18+ |
+| Language | **TypeScript 7** (server core; the rest is being converted) + JavaScript |
+| Runtime | Node.js 22, run with `tsx` |
 | Web Framework | Express 4 |
-| Database | SQLite via `better-sqlite3` (WAL mode) |
-| Frontend | Vanilla HTML5 + CSS3 + JavaScript (ES6+) |
-| Charts | Chart.js 4 (CDN) |
+| Database | SQLite via `better-sqlite3` (WAL mode), versioned migrations |
+| Shared code | `@jilmart/shared` workspace package (pricing engine, LankaQR) |
+| Tests | **Vitest** (unit + end-to-end API), GitHub Actions CI on Windows |
+| Frontend | HTML5 + CSS3 + JavaScript today → **React** next |
+| Desktop | **Electron** installer (planned) |
+| Charts | Chart.js 4 (reports), inline SVG (owner view) |
 | Auth | PIN login → server session token, scrypt-hashed PINs, role checks |
 
 ---
-
 
 ## 👤 Author
 

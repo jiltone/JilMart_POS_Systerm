@@ -6,3 +6,8 @@ database/*.db
 database/*.db-shm
 database/*.db-wal
 backups/
+
+# Build output
+dist/
+*.tsbuildinfo
+coverage/
