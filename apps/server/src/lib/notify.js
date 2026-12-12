@@ -34,20 +34,62 @@ function receiptUrl(txnId, c = cfg()) {
   return `${base}/r/${ensureToken(txnId)}`;
 }
 
-function receiptMessage(txnId) {
+// Longest SMS we send (Notify.lk joins up to 4 parts; each part is charged)
+const SMS_MAX = 621;
+
+// Sale time in Sri Lanka time, e.g. "12/12/2026 7:59 PM"
+function saleTime(createdAt) {
+  const d = new Date(String(createdAt).replace(' ', 'T') + 'Z');
+  if (isNaN(d)) return '';
+  return d.toLocaleString('en-GB', { timeZone: 'Asia/Colombo', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', hour12: true }).replace(',', '').replace(/\b(am|pm)\b/, m => m.toUpperCase());
+}
+const qtyText = n => String(Math.round(Number(n) * 1000) / 1000);
+
+// The bill as a text message: items, discounts, total, payment, points.
+// maxLen (for SMS) drops items from the end and says how many are left out,
+// so the total and the receipt link always fit.
+function receiptMessage(txnId, { maxLen = Infinity } = {}) {
   const c = cfg();
   const t = db.prepare(`SELECT t.*, cu.name as customer_name, cu.points as customer_points FROM transactions t
                         LEFT JOIN customers cu ON cu.id=t.customer_id WHERE t.id=?`).get(txnId);
   if (!t) return null;
-  const store = c.store_name || 'JilMart';
-  const first = t.customer_name ? ' ' + t.customer_name.split(' ')[0] : '';
-  const parts = [`${store}: Thank you${first}! Total LKR ${money(t.total_amount)} (${t.receipt_number}).`];
-  if (t.promo_savings > 0) parts.push(`You saved LKR ${money(t.promo_savings)}.`);
-  if (t.customer_id && c.loyalty_enabled !== '0')
-    parts.push(`Points +${t.points_earned}, balance ${t.customer_points}.`);
+  const items = db.prepare(`SELECT ti.quantity, ti.price_at_sale, ti.pack_id, COALESCE(ti.description,p.name) as name,
+      p.is_weighed FROM transaction_items ti JOIN products p ON p.id=ti.product_id WHERE ti.transaction_id=? ORDER BY ti.id`).all(t.id);
+
+  const head = [c.store_name || 'JilMart', `Bill ${t.receipt_number}`, saleTime(t.created_at)].filter(Boolean);
+  const lines = items.map(i => {
+    const gross = i.price_at_sale * i.quantity;
+    const q = i.is_weighed && !i.pack_id ? ` - ${qtyText(i.quantity)}kg` : Number(i.quantity) !== 1 ? ` x${qtyText(i.quantity)}` : '';
+    return `${String(i.name).slice(0, 24)}${q} ${money(gross)}`;
+  });
+  const grossTotal = items.reduce((s, i) => s + i.price_at_sale * i.quantity, 0);
+
+  const foot = [];
+  const pointsValue = Number(t.points_value) || 0;
+  const discounts = Math.round((grossTotal - t.total_amount - pointsValue) * 100) / 100;
+  if (discounts >= 0.01) foot.push(`Discounts -${money(discounts)}`);
+  if (pointsValue >= 0.01) foot.push(`Points used -${money(pointsValue)}`);
+  foot.push(`TOTAL LKR ${money(t.total_amount)}`);
+  if (t.payment_method === 'CASH') foot.push(`Cash ${money(t.cash_given)} Change ${money(t.change_given)}`);
+  else if (t.payment_method === 'CARD') foot.push('Paid by card');
+  else if (t.payment_method === 'MOBILE') foot.push('Paid by mobile/QR');
+  else {
+    const paid = [];
+    if (t.cash_given - t.change_given > 0) paid.push(`Cash ${money(t.cash_given - t.change_given)}`);
+    if (t.card_amount > 0) paid.push(`Card ${money(t.card_amount)}`);
+    if (t.mobile_amount > 0) paid.push(`Mobile ${money(t.mobile_amount)}`);
+    if (paid.length) foot.push(paid.join(' '));
+  }
+  if (t.customer_id && c.loyalty_enabled !== '0') foot.push(`Points +${t.points_earned || 0}, balance ${t.customer_points}`);
   const url = receiptUrl(t.id, c);
-  if (url) parts.push(`Receipt: ${url}`);
-  return parts.join(' ');
+  if (url) foot.push(`Receipt: ${url}`);
+  foot.push('Thank you!');
+
+  const build = n => [...head, ...lines.slice(0, n), ...(n < lines.length ? [`+${lines.length - n} more items`] : []), ...foot].join('\n');
+  let n = lines.length;
+  while (n > 0 && build(n).length > maxLen) n--;
+  return build(n);
 }
 
 function log(row) {
@@ -60,7 +102,7 @@ async function sendSms(phone, message, { kind = 'receipt', transaction_id = null
   const c = cfg();
   const to = toIntl(phone);
   if (!to) throw { status: 400, error: 'Enter a valid Sri Lankan mobile number' };
-  const text = String(message).slice(0, 621);
+  const text = String(message).slice(0, SMS_MAX);
   let ok = false, response = '';
   try {
     if (c.sms_provider === 'notifylk') {
@@ -105,7 +147,7 @@ function autoReceipt(txnId) {
   const t = db.prepare(`SELECT t.id, cu.phone FROM transactions t JOIN customers cu ON cu.id=t.customer_id
                         WHERE t.id=?`).get(txnId);
   if (!t || !t.phone) return;
-  sendSms(t.phone, receiptMessage(t.id), { kind: 'receipt', transaction_id: t.id }).catch(() => {});
+  sendSms(t.phone, receiptMessage(t.id, { maxLen: SMS_MAX }), { kind: 'receipt', transaction_id: t.id }).catch(() => {});
 }
 
 // ── End-of-day summary for the owner ─────────────────────────────────────────
@@ -134,4 +176,4 @@ function dailySummaryText(day) {
   return lines.join('\n');
 }
 
-module.exports = { toIntl, ensureToken, receiptUrl, receiptMessage, sendSms, whatsappLink, autoReceipt, dailySummaryText, cfg };
+module.exports = { SMS_MAX, toIntl, ensureToken, receiptUrl, receiptMessage, sendSms, whatsappLink, autoReceipt, dailySummaryText, cfg };

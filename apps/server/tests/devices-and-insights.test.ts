@@ -164,9 +164,36 @@ describe('messages & e-receipts', () => {
     const last = sms[sms.length - 1];
     expect(last.get('to')).toBe('94765554444');
     expect(last.get('msg')).toContain('https://pos.jilmart.lk/r/' + sale.receipt_token);
+    // The full bill, not just the total
+    const msg = last.get('msg')!;
+    expect(msg).toContain(`Bill ${sale.receipt_number}`);
+    expect(msg).toContain(`${p.name} ${Number(p.retail_price).toFixed(2)}`);
+    expect(msg).toMatch(/TOTAL LKR [\d,]+\.\d\d/);
+    expect(msg).toContain('Paid by card');
+    expect(msg).toMatch(/Points \+\d+, balance \d+/);
     const wa = (await s.api('POST', `/api/notify/receipt/${sale.id}`, { channel: 'whatsapp', phone: '077 123 4567' }, mary)).body;
     expect(wa.url).toMatch(/^https:\/\/wa\.me\/94771234567\?text=/);
     expect((await s.api('POST', `/api/notify/receipt/${sale.id}`, { channel: 'sms', phone: '123' }, mary)).status).toBe(400);
+  });
+
+  it('a long bill is shortened to fit one SMS, keeping the total and link', async () => {
+    const all = (await s.api('GET', '/api/products', undefined, mary)).body
+      .filter((x: any) => !x.is_weighed && x.stock_quantity > 2 && x.barcode !== 'MISC').slice(0, 25);
+    expect(all.length).toBeGreaterThan(15);
+    const r = await s.api('POST', '/api/transactions', { items: all.map((x: any) => ({ product_id: x.id, quantity: 1 })),
+      payment_method: 'CASH', cash_given: 100000 }, mary);
+    expect(r.status).toBe(201);
+    expect((await s.api('POST', `/api/notify/receipt/${r.body.id}`, { channel: 'sms', phone: '0771234567' }, mary)).status).toBe(200);
+    const msg = sms[sms.length - 1].get('msg')!;
+    expect(msg.length).toBeLessThanOrEqual(621);
+    expect(msg).toMatch(/\+\d+ more items/);
+    expect(msg).toMatch(/TOTAL LKR [\d,]+\.\d\d\nCash 100,000\.00 Change [\d,]+\.\d\d/);
+    expect(msg).toContain('https://pos.jilmart.lk/r/');
+    // WhatsApp has no length limit: every item is listed
+    const wa = (await s.api('POST', `/api/notify/receipt/${r.body.id}`, { channel: 'whatsapp', phone: '0771234567' }, mary)).body;
+    const text = decodeURIComponent(wa.url.split('?text=')[1]);
+    for (const x of all) expect(text).toContain(String(x.name).slice(0, 24));
+    expect(text).not.toContain('more items');
   });
 
   it('sends the owner summary', async () => {

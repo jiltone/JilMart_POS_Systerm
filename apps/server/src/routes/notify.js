@@ -13,13 +13,12 @@ router.post('/receipt/:id', async (req, res, next) => {
     if (!t) return res.status(404).json({ error: 'Sale not found' });
     const phone = req.body.phone || t.phone;
     if (!phone) return res.status(400).json({ error: 'Enter the customer’s mobile number' });
-    const message = notify.receiptMessage(t.id);
     if (req.body.channel === 'whatsapp') {
-      const url = notify.whatsappLink(phone, message);
+      const url = notify.whatsappLink(phone, notify.receiptMessage(t.id));
       audit(req, 'RECEIPT_WHATSAPP', 'transaction', t.id, { to: notify.toIntl(phone) });
       return res.json({ url });
     }
-    await notify.sendSms(phone, message, { kind: 'receipt', transaction_id: t.id, cashier_id: req.user.id });
+    await notify.sendSms(phone, notify.receiptMessage(t.id, { maxLen: notify.SMS_MAX }), { kind: 'receipt', transaction_id: t.id, cashier_id: req.user.id });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
