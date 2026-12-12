@@ -194,6 +194,16 @@ npm start
 
 Open your browser at **http://localhost:3000**
 
+### 🆕 The new checkout (React) — try it
+The new checkout screen runs next to the current one while it is being finished:
+
+- **New checkout:** `http://localhost:3000/app` (other tills: `http://<server-ip>:3000/app`)
+- **Current checkout:** `http://localhost:3000/` — still used for returns, close shift / Z-report, till setup,
+  direct receipt printing and offline selling, until those move to the new screen
+
+Both use the same login, so you can switch between them with **Full menu ↗**. `npm start` builds the new
+screen automatically.
+
 ### 🖧 Using several tills
 Run the server on **one** computer (the "server PC"). When it starts it prints addresses like:
 
@@ -288,6 +298,9 @@ JilMart_POS_Systerm/
 ├── backups/                  # Automatic daily backups — not in git
 │
 ├── apps/
+│   ├── pos/                  # @jilmart/pos — NEW React checkout (Vite + React 19 + TypeScript + Zustand), served at /app
+│   │   └── src/              # api/ (client, types), store/ (cart, session, ui), checkout/ (screen, dialogs, actions),
+│   │                         # lib/ (totals with the shared engine, receipt text, QR), screens/Login.tsx, *.test.ts(x)
 │   └── server/               # @jilmart/server — API, database, current POS screens
 │       ├── src/
 │       │   ├── index.ts      # Starts the shop server
@@ -306,17 +319,21 @@ JilMart_POS_Systerm/
 │       ├── pricing.js/.d.ts  # The one pricing engine (promotions, discounts, scale labels)
 │       └── lankaqr.js/.d.ts  # LankaQR static → dynamic QR
 │
-└── .github/workflows/ci.yml  # Type check + tests on every push (Windows)
+├── e2e/                      # Playwright browser tests (checkout.spec.ts)
+├── playwright.config.ts
+└── .github/workflows/ci.yml  # Type check + all tests + browser tests on every push (Windows)
 ```
 
 ### Developer commands
 | Command | What it does |
 |---|---|
-| `npm start` | Start the shop server |
-| `npm run dev` | Start and restart on every code change (**uses the live database** — back it up before changing `db/index.ts`) |
-| `npm test` | Run all tests (~10 s); never touches the live database |
-| `npm run typecheck` | TypeScript type check |
-| `npm run build` | Compile to `apps/server/dist` |
+| `npm start` | Build the new checkout, then start the shop server |
+| `npm run dev` | Start the server and restart on every code change (**uses the live database** — back it up before changing `db/index.ts`) |
+| `npm run dev:pos` | Work on the React screens with instant reload at `http://localhost:5173/app/` (needs `npm run dev` running) |
+| `npm test` | Unit + API tests for server and React app (~15 s); never touches the live database |
+| `npm run test:e2e` | Browser tests: real server + new checkout in Chrome, on a throw-away database |
+| `npm run typecheck` | TypeScript type check (all workspaces) |
+| `npm run build` | Build the React app (`apps/pos/dist`) and compile the server (`apps/server/dist`) |
 | `npm run backup` | Back up the live database now |
 
 ---
@@ -478,8 +495,8 @@ Receipts are laid out for **ESC/POS** thermal printers: set **Settings → Recei
 | Web Framework | Express 4 |
 | Database | SQLite via `better-sqlite3` (WAL mode), versioned migrations |
 | Shared code | `@jilmart/shared` workspace package (pricing engine, LankaQR) |
-| Tests | **Vitest** (unit + end-to-end API), GitHub Actions CI on Windows |
-| Frontend | HTML5 + CSS3 + JavaScript today → **React** next |
+| Tests | **Vitest** + Testing Library (unit, API, screen), **Playwright** (real browser), GitHub Actions CI on Windows |
+| Frontend | **React 19** + Vite + Zustand for the new checkout (`apps/pos`); HTML/JS for screens not moved yet |
 | Desktop | **Electron** installer (planned) |
 | Charts | Chart.js 4 (reports), inline SVG (owner view) |
 | Auth | PIN login → server session token, scrypt-hashed PINs, role checks |

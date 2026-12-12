@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
+import fs from 'fs';
 import path from 'path';
-import { PUBLIC_DIR } from './paths';
+import { POS_APP_DIR, PUBLIC_DIR } from './paths';
 import { requireAuth } from './lib/auth';
 
 // Builds the web app without starting it, so the shop server (index.ts), the
@@ -45,6 +46,19 @@ export function createApp() {
   app.use('/api/notify',       require('./routes/notify'));
   app.use('/api/owner',        require('./routes/owner'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // New React checkout. Its files have hashed names, so they can be cached for
+  // a long time; index.html is never cached so updates show up at once.
+  app.use('/app', express.static(POS_APP_DIR, { index: false, maxAge: '30d', immutable: true }));
+  app.get(['/app', '/app/*'], (req, res) => {
+    const index = path.join(POS_APP_DIR, 'index.html');
+    if (!fs.existsSync(index)) {
+      res.status(503).type('text').send('The new POS app has not been built yet. Run: npm run build');
+      return;
+    }
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(index);
+  });
 
   const page = (name: string) => path.join(PUBLIC_DIR, name + '.html');
   for (const name of ['inventory', 'reports', 'settings', 'display', 'customers', 'promotions', 'purchasing', 'insights', 'owner']) {

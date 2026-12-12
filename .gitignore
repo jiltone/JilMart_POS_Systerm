@@ -11,3 +11,8 @@ backups/
 dist/
 *.tsbuildinfo
 coverage/
+
+# Playwright output
+test-results/
+playwright-report/
+e2e/screenshots/

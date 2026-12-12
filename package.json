@@ -8,14 +8,20 @@
     "apps/*"
   ],
   "scripts": {
-    "start": "npm run start -w @jilmart/server",
+    "start": "npm run build -w @jilmart/pos && npm run start -w @jilmart/server",
     "dev": "npm run dev -w @jilmart/server",
+    "dev:pos": "npm run dev -w @jilmart/pos",
     "backup": "npm run backup -w @jilmart/server",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "jsdom": "^25.0.1"
   }
 }

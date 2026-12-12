@@ -7,4 +7,6 @@ export const ROOT = path.resolve(__dirname, '..', '..', '..');
 // touches it. The desktop app will point these at the user's app-data folder.
 export const DATA_DIR   = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'database'));
 export const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+// The React POS app, built by `npm run build` (apps/pos/dist), served at /app
+export const POS_APP_DIR = path.resolve(process.env.POS_APP_DIR || path.join(ROOT, 'apps', 'pos', 'dist'));
 export const ENV_FILE   = path.join(ROOT, '.env');
