@@ -1,0 +1,22 @@
+{
+  "name": "@jilmart/desktop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "JilMart POS for Windows: shop server + till in one app",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron build/app",
+    "dist": "node --experimental-require-module scripts/build.mjs --dist",
+    "release": "node --experimental-require-module scripts/build.mjs --release",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:app": "node scripts/build.mjs && playwright test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,49 @@
+name: Release
+
+# Publishing a new version for the shops:
+#   1. raise "version" in apps/desktop/package.json (e.g. 2.0.1) and commit
+#   2. git tag v2.0.1 && git push origin v2.0.1
+# This builds the Windows installer, tests it, and puts it on the GitHub
+# Releases page. Every installed JilMart finds it within 4 hours and updates
+# itself the next time it closes.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write          # create the release and upload the installer
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tag must match the app version
+        shell: bash
+        run: |
+          V=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match apps/desktop/package.json version $V"; exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright test
+
+      - name: Build the installer and test the packed app
+        shell: bash
+        run: |
+          npm run dist -w @jilmart/desktop
+          cd apps/desktop && JILMART_APP_EXE="release/win-unpacked/JilMart POS.exe" npx playwright test
+
+      - name: Publish to GitHub Releases
+        run: npm run release -w @jilmart/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

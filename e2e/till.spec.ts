@@ -29,6 +29,7 @@ test.afterAll(() => { printer.close(); });
 
 // Pay cash for what's in the cart; returns the receipt text on screen
 async function payCash(page: Page, given: string) {
+  await expect(page.locator('.cart-table .item-name').first()).toBeVisible();   // the scan has landed
   await page.keyboard.press('F4');
   await page.getByLabel('Cash received').fill(given);
   await page.getByRole('button', { name: /Confirm payment/ }).click();
@@ -110,6 +111,21 @@ test('return one item, then void a whole sale (supervisor approves)', async ({ p
   await page.getByRole('button', { name: /Void whole sale/ }).click();
   await approveAs(page, '1234');
   await expect(page.locator('.receipt-paper')).toContainText('*** VOID ***');
+});
+
+test('Returns opened straight after New sale keeps the cursor (a scanned receipt lands there)', async ({ page }) => {
+  await uiLogin(page, 'John', '1111');
+  for (let i = 0; i < 5; i++) {
+    await scan(page, '3001001001');
+    const no = (await payCash(page, '500')).match(/RCP-\d{8}-\d{4}/)![0];
+    await page.keyboard.press('Enter');          // New sale…
+    await page.keyboard.press('F8');             // …and Returns at once
+    await page.waitForTimeout(120);              // past the scan box's delayed focus
+    await expect(page.getByLabel('Receipt number')).toBeFocused();
+    await page.keyboard.type(no + '\n', { delay: 5 });   // like a barcode scanner
+    await expect(page.locator('.txn-head')).toContainText(no);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
 });
 
 test('network printer: receipts print and the drawer opens on cash sales', async ({ page }) => {

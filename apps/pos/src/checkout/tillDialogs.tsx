@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import { ApiError, get, post } from '../api/client';
 import type { ClosedShift, PrinterInfo, Product, Refund, Transaction } from '../api/types';
+import type { DesktopInfo, DesktopPrinter, UpdateStatus } from '../types/desktop';
 import { Modal } from '../components/Modal';
 import { dateText, money, timeText } from '../lib/format';
 import { useOutbox } from '../lib/offline';
 import {
-  connectScale, connectSerialPrinter, directPrinting, openDrawer, printDirect, saveTill,
+  connectScale, connectSerialPrinter, desktop, directPrinting, openDrawer, printDirect, saveTill,
   scaleConfigured, serialSupported, tillConfig, type TillConfig,
 } from '../lib/printer';
 import { receiptText, refundText, zReportText } from '../lib/receipt';
@@ -43,11 +44,11 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const find = async () => {
-    if (!no.trim()) return;
+  const find = async (value = no) => {         // value: the box's text when Enter was pressed (scanners are fast)
+    if (!value.trim()) return;
     setError(''); setTxn(null); setQty({});
     try {
-      const t = await get<Transaction>('/api/transactions/receipt/' + encodeURIComponent(no.trim()));
+      const t = await get<Transaction>('/api/transactions/receipt/' + encodeURIComponent(value.trim()));
       setTxn(t);
       setMethod(t.payment_method === 'CARD' ? 'CARD' : t.payment_method === 'MOBILE' ? 'MOBILE' : 'CASH');
     } catch (e) { setError(e instanceof ApiError && e.offline ? 'Returns need the server — try again when it is back' : (e as Error).message); }
@@ -94,8 +95,8 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
       </> : undefined}>
       <div className="row-inputs mb-12">
         <input className="grow" autoFocus value={no} placeholder="Scan the receipt barcode or type its number" aria-label="Receipt number"
-          onChange={e => setNo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void find(); }} />
-        <button className="btn btn-primary" onClick={find}>Find</button>
+          onChange={e => setNo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void find(e.currentTarget.value); }} />
+        <button className="btn btn-primary" onClick={() => void find()}>Find</button>
       </div>
       {error && <p className="error-text">{error}</p>}
       {!txn && !error && <p className="muted center">Receipts from this till, other tills and offline sales (OFF-…) can all be found.</p>}
@@ -193,6 +194,23 @@ export function TillSetupDialog({ onClose }: { onClose(): void }) {
 
   useEffect(() => { get<PrinterInfo[]>('/api/print/printers').then(setPrinters).catch(() => setPrinters([])); }, []);
 
+  // Inside the JilMart desktop app: Windows printers for silent printing, version, updates
+  const app = desktop();
+  const [winPrinters, setWinPrinters] = useState<DesktopPrinter[] | null>(null);
+  const [info, setInfo] = useState<DesktopInfo | null>(null);
+  const [update, setUpdate] = useState('');
+  useEffect(() => {
+    if (!app) return;
+    app.printers().then(setWinPrinters).catch(() => setWinPrinters([]));
+    app.info().then(setInfo).catch(() => {});
+  }, [app]);
+  const checkUpdates = async () => {
+    setUpdate('Checking…');
+    const r: UpdateStatus | null = await app!.checkForUpdates().catch(e => ({ status: 'error: ' + (e as Error).message }));
+    setUpdate(!r ? '' : r.status === 'latest' ? `✅ Up to date (${r.version})` : r.status === 'downloading' ? `⬇ Downloading version ${r.version} — it installs when JilMart restarts`
+      : r.status === 'ready' ? `✅ Version ${r.version} is ready — restart JilMart to install` : r.status === 'dev' ? 'Updates work in the installed app only' : r.status.replace(/^error: /, '⚠ '));
+  };
+
   const save = () => { saveTill(cfg); toast('Till setup saved on this computer'); onClose(); };
 
   const connectPrinter = async () => {
@@ -246,7 +264,7 @@ export function TillSetupDialog({ onClose }: { onClose(): void }) {
           <input value={cfg.name} maxLength={8} placeholder="e.g. T1" onChange={e => change({ name: e.target.value.toUpperCase() })} /></label>
         <label className="field"><span>Print receipts with</span>
           <select aria-label="Print receipts with" value={cfg.mode} onChange={e => change({ mode: e.target.value as TillConfig['mode'] })}>
-            <option value="browser">Windows printer (print window / silent)</option>
+            <option value="browser">{app ? 'Windows printer (silent)' : 'Windows printer (print window / silent)'}</option>
             <option value="network">Network printer (IP address)</option>
             <option value="serial">USB / COM printer (direct)</option>
           </select></label>
@@ -269,8 +287,17 @@ export function TillSetupDialog({ onClose }: { onClose(): void }) {
           </div>
         </div>
       )}
-      {cfg.mode === 'browser' && <p className="note">Receipts print without the print window when the till is opened with the JilMart Till launcher.
-        To open the cash drawer, turn on "Open cash drawer" in the printer's Windows driver.</p>}
+      {cfg.mode === 'browser' && app && (
+        <label className="field"><span>Windows printer</span>
+          <select aria-label="Windows printer" value={cfg.windowsPrinter} onChange={e => change({ windowsPrinter: e.target.value })}>
+            <option value="">{winPrinters === null ? 'Loading…' : 'Default printer'}</option>
+            {winPrinters?.map(p => <option key={p.name} value={p.name}>{p.displayName}{p.isDefault ? ' (default)' : ''}</option>)}
+          </select></label>
+      )}
+      {cfg.mode === 'browser' && <p className="note">{app
+        ? 'Receipts print straight away, without the print window.'
+        : 'Receipts print without the print window when the till is opened with the JilMart Till launcher.'}
+        {' '}To open the cash drawer, turn on "Open cash drawer" in the printer's Windows driver.</p>}
       <div className="field"><span>Weighing scale (USB / COM, optional)</span>
         <div className="row-inputs">
           <button className="btn btn-secondary btn-sm" onClick={connectTheScale}>⚖ Connect scale</button>
@@ -293,11 +320,19 @@ export function TillSetupDialog({ onClose }: { onClose(): void }) {
         <button className="btn btn-secondary btn-sm" onClick={noSale}>💰 Open drawer (no sale)</button>
         <button className="btn btn-secondary btn-sm" onClick={openDisplay}>🖥 Open customer display</button>
       </div>
+      {app ? (
+        <div className="muted small launcher row-inputs">
+          <span className="grow">🖥 JilMart desktop app {info ? `${info.version} · ${info.mode === 'server' ? 'main computer (shop server)' : 'till'}` : ''}
+            {update && <><br />{update}</>}</span>
+          <button className="btn btn-secondary btn-sm" onClick={checkUpdates}>Check for updates</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => void app.openSettings()}>Desktop settings…</button>
+        </div>
+      ) : (
       <p className="muted small launcher">
         <strong>Set up a new till:</strong> on that computer, download the launcher and double-click it — the POS opens
         full-screen with silent printing, offline selling and USB devices. <a href="/till-launcher.bat" download>⬇ Till launcher</a> ·{' '}
         <a href="/till-launcher.bat?kiosk=1" download>⬇ Kiosk version</a>
-      </p>
+      </p>)}
     </Modal>
   );
 }

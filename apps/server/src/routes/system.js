@@ -2,11 +2,16 @@ const express = require('express');
 const router  = express.Router();
 const { userFromToken } = require('../lib/auth');
 const events  = require('../lib/events');
+const db      = require('../db');
 
 // Tills ping this to find out when the server is reachable again
+// "app" and "store" let a new till find the shop server on the network;
+// "instance" lets the desktop app check it is talking to the server it started.
 router.get('/api/health', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, time: new Date().toISOString() });
+  let store = 'JilMart';
+  try { store = db.prepare("SELECT value FROM settings WHERE key='store_name'").get()?.value || store; } catch { /* db busy */ }
+  res.json({ ok: true, app: 'jilmart-pos', store, instance: process.env.JILMART_INSTANCE || undefined, time: new Date().toISOString() });
 });
 
 // Live updates. EventSource can't send headers, so the token comes in the URL.

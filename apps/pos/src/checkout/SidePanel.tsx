@@ -30,7 +30,11 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
   // slow search can't pop up results after the item was already scanned.
   const seq = useRef(0);
 
-  useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus() }));
+  // Never pull the cursor out of an open dialog (e.g. Returns opened right
+  // after New sale) — a scanned receipt would land in the product search
+  useImperativeHandle(ref, () => ({
+    focus: () => { if (!document.querySelector('[aria-modal="true"]')) inputRef.current?.focus(); },
+  }));
 
   const reset = () => { seq.current++; clearTimeout(timer.current); setQ(''); setResults([]); };
 
@@ -41,10 +45,12 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
     inputRef.current?.focus();
   };
 
-  const submit = async () => {
+  // Takes the box's text as it is when Enter is pressed: a scanner types the
+  // code and Enter faster than the screen updates
+  const submit = async (code = q) => {
     const mine = ++seq.current;
     clearTimeout(timer.current);
-    const r = await lookupCode(q);
+    const r = await lookupCode(code);
     if (mine !== seq.current) return;
     if (r.kind === 'added') reset();
     else if (r.kind === 'weigh') { reset(); onWeigh(r.product); }
@@ -118,7 +124,7 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
           <input ref={inputRef} value={q} placeholder="Scan barcode or type to search…" autoComplete="off" aria-label="Scan or search"
             onChange={e => typed(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); void submit(); }
+              if (e.key === 'Enter') { e.preventDefault(); void submit(e.currentTarget.value); }
               if (e.key === 'Escape') { setQ(''); setResults([]); }
             }} />
           <kbd>F3</kbd>

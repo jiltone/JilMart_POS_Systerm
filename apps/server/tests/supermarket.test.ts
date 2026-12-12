@@ -113,7 +113,8 @@ describe('purchasing, batches & expiry', () => {
     expect(po.po_number).toMatch(/^PO-\d{8}-\d{4}$/);
     await s.api('POST', `/api/purchasing/orders/${po.id}/send`, undefined, admin);
     const stock0 = (await s.api('GET', `/api/products/${rice.id}`, undefined, admin)).body.stock_quantity;
-    const soon = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
+    // Local date, like the server (a UTC date is a day behind before 5:30 AM in Sri Lanka)
+    const soon = new Date(Date.now() + 5 * 86400e3).toLocaleDateString('en-CA');
     const rcv = await s.api('POST', `/api/purchasing/orders/${po.id}/receive`,
       { items: [{ po_item_id: po.items[0].id, qty: 15, batch_no: 'B-77', expiry_date: soon, unit_cost: 665 }] }, admin);
     expect(rcv.body.status).toBe('PARTIAL');

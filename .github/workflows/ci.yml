@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade/new-tech]
   pull_request:
 
 jobs:
@@ -30,6 +30,19 @@ jobs:
       - name: Browser tests
         run: npx playwright test
 
+      # The Windows desktop app: wizard, built-in server, till, data import
+      - name: Desktop app tests
+        run: npm run test:app -w @jilmart/desktop
+
+      # The same server tests again, against the server packed in the desktop app
+      - name: Server tests inside the desktop app
+        working-directory: apps/server
+        shell: bash
+        run: |
+          B="$GITHUB_WORKSPACE/apps/desktop/build"
+          JILMART_TEST_BUNDLE="$B/app/server.cjs" JILMART_TEST_ELECTRON="$GITHUB_WORKSPACE/node_modules/electron/dist/electron.exe" \
+          JILMART_PUBLIC_DIR="$B/web/public" POS_APP_DIR="$B/web/pos" JILMART_VENDOR_DIR="$B/web/vendor" npx vitest run
+
       - name: Keep screenshots and traces if browser tests fail
         if: failure()
         uses: actions/upload-artifact@v4
@@ -38,3 +51,4 @@ jobs:
           path: |
             test-results/
             e2e/screenshots/
+            apps/desktop/test-results/

@@ -186,7 +186,8 @@ export async function printText(text: string, opts: PrintOptions = {}, forceBrow
     catch (e) { toast('Printer: ' + (e as Error).message, 'error', 6000); }
     return;
   }
-  browserPrint(`<pre>${escape(text)}</pre>${opts.qr ? `<div class="print-qr">${qrSvg(opts.qr, 3)}</div>` : ''}`);
+  try { await browserPrint(`<pre>${escape(text)}</pre>${opts.qr ? `<div class="print-qr">${qrSvg(opts.qr, 3)}</div>` : ''}`); }
+  catch (e) { toast('Printer: ' + (e as Error).message, 'error', 6000); }
 }
 
 export function printReceipt(txn: Transaction, forceBrowser = false, copyLabel = '') {

@@ -15,7 +15,9 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "desktop": "npm run start -w @jilmart/desktop",
+    "dist": "npm run dist -w @jilmart/desktop"
   },
   "engines": {
     "node": ">=20"

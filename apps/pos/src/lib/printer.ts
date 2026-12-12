@@ -77,10 +77,11 @@ export interface TillConfig {
   scaleCmd: '' | 'W' | 'P' | 'ENQ';
   printerPort?: PortId;
   scalePort?: PortId;
+  windowsPrinter: string;     // desktop app: Windows printer for silent printing ('' = default)
 }
 
 const KEY = 'jm_till';
-const DEFAULTS: TillConfig = { name: '', mode: 'browser', printerId: '', baud: 9600, autoPrint: false, drawerOnCash: true, scaleBaud: 9600, scaleCmd: '' };
+const DEFAULTS: TillConfig = { name: '', mode: 'browser', printerId: '', baud: 9600, autoPrint: false, drawerOnCash: true, scaleBaud: 9600, scaleCmd: '', windowsPrinter: '' };
 
 export function tillConfig(): TillConfig {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
@@ -205,7 +206,20 @@ export async function readScale(ms = 1500): Promise<number> {
 }
 
 // ── Browser printing (fallback / "browser" mode) ─────────────────────────────
-export function browserPrint(html: string) {
+// The JilMart desktop app, when the POS runs inside it
+export const desktop = () => (typeof window !== 'undefined' ? window.jmDesktop : undefined);
+
+// A whole page for the desktop app's silent printing (same look as #print-root)
+export const printDocument = (html: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@page { margin: 0 } body { margin: 0; padding: 2mm 1mm }
+pre { font-family: 'Courier New', monospace; font-size: 11px; margin: 0; white-space: pre }
+.print-qr svg { width: 110px; height: 110px; display: block; margin: 6px auto }
+</style></head><body>${html}</body></html>`;
+
+// Windows printer: silently in the desktop app, otherwise the print window
+export async function browserPrint(html: string) {
+  const d = desktop();
+  if (d) { await d.print(printDocument(html), { deviceName: tillConfig().windowsPrinter }); return; }
   const root = document.getElementById('print-root');
   if (root) root.innerHTML = html;
   window.print();

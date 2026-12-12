@@ -34,10 +34,17 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
 
-  const child: ChildProcess = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+  // JILMART_TEST_BUNDLE=<server.cjs> runs the same tests against the server
+  // packed in the desktop app, inside Electron's own Node (see apps/desktop)
+  const bundle = process.env.JILMART_TEST_BUNDLE;
+  const [cmd, args] = bundle
+    ? [process.env.JILMART_TEST_ELECTRON || process.execPath, [bundle]]
+    : [process.execPath, ['--import', 'tsx', 'src/index.ts']];
+  const child: ChildProcess = spawn(cmd, args, {
     cwd: SERVER_DIR,
     env: {
       ...process.env,
+      ...(bundle ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
       PORT: String(port),
       DB_PATH: dbPath,
       DATA_DIR: dir,

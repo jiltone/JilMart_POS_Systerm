@@ -172,7 +172,41 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 
 ---
 
-## 🚀 Getting Started
+## 💿 Windows App (installer) — recommended for shops
+
+One installer for every computer in the shop: **`JilMart-POS-Setup-<version>.exe`**
+(build it with `npm run dist`, or download it from the GitHub *Releases* page).
+No Node.js, no launcher, no typing addresses.
+
+1. **Main computer** (one per shop): run the installer. The setup wizard opens — choose **Main computer**.
+   - Already using JilMart? Click **Use existing data…** and choose your `database\jilmart.db`.
+     It is copied safely (even while the old `npm start` is running); stop the old server afterwards.
+   - Choose a backup folder on another drive / USB disk / Google Drive.
+   - When Windows asks to allow JilMart on the network, choose **Allow** (private networks).
+2. **Every other till**: run the same installer → **Extra till** → **🔍 Find** (or type the main computer's
+   address, shown by right-clicking the JilMart icon next to the clock on the main computer).
+3. Open **⚙ Till** on each till to pick the receipt printer (Windows printer prints **silently**, or network /
+   USB), cash drawer, scale and customer display.
+
+| | |
+|---|---|
+| Shop data | `C:\ProgramData\JilMart POS\` (`jilmart.db`, `backups\`, `logs\`) — never removed by uninstalling |
+| Settings | **Ctrl+Shift+S**, or ⚙ Till → *Desktop settings…*, or the tray menu on the main computer |
+| Full screen | **F11**, or *kiosk* mode in settings |
+| Closing the main computer's window | Keeps the server running in the background (tray icon) so the tills keep working |
+| Updates | Downloaded automatically from GitHub Releases; installed when JilMart closes (or *Restart now*) |
+| Customer display | Opens full screen on the second monitor |
+
+> **Windows "protected your PC" warning:** the installer is not code-signed yet. Click *More info → Run anyway*.
+> Before selling to other shops, buy a code-signing certificate so this warning goes away.
+
+**Publishing an update:** raise `version` in `apps/desktop/package.json`, commit, then
+`git tag v2.0.1 && git push origin v2.0.1`. GitHub Actions tests everything, builds the installer and publishes
+it; every installed JilMart picks it up within 4 hours.
+
+---
+
+## 🚀 Getting Started (developers / running from source)
 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) v20 or higher (v22 recommended)
@@ -304,6 +338,10 @@ JilMart_POS_Systerm/
 │   ├── pos/                  # @jilmart/pos — NEW React checkout (Vite + React 19 + TypeScript + Zustand), served at /app
 │   │   └── src/              # api/ (client, types), store/ (cart, session, ui), checkout/ (screen, dialogs, actions),
 │   │                         # lib/ (totals with the shared engine, receipt text, QR), screens/Login.tsx, *.test.ts(x)
+│   ├── desktop/              # @jilmart/desktop — Windows app (Electron 45): runs the server, wizard, silent
+│   │   ├── src/              #   printing, USB devices, auto-update. main.ts, preload.ts, updates.ts, setup.html
+│   │   ├── scripts/build.mjs #   bundles everything into build/, makes the installer in release/
+│   │   └── tests/            #   Playwright tests that drive the real app
 │   └── server/               # @jilmart/server — API, database, current POS screens
 │       ├── src/
 │       │   ├── index.ts      # Starts the shop server
@@ -322,9 +360,11 @@ JilMart_POS_Systerm/
 │       ├── pricing.js/.d.ts  # The one pricing engine (promotions, discounts, scale labels)
 │       └── lankaqr.js/.d.ts  # LankaQR static → dynamic QR
 │
-├── e2e/                      # Playwright browser tests (checkout.spec.ts)
+├── e2e/                      # Playwright browser tests (checkout.spec.ts, till.spec.ts)
 ├── playwright.config.ts
-└── .github/workflows/ci.yml  # Type check + all tests + browser tests on every push (Windows)
+└── .github/workflows/
+    ├── ci.yml                # Type check + all tests + browser + desktop app tests on every push (Windows)
+    └── release.yml           # On a version tag: test, build the installer, publish to GitHub Releases
 ```
 
 ### Developer commands
@@ -338,6 +378,9 @@ JilMart_POS_Systerm/
 | `npm run typecheck` | TypeScript type check (all workspaces) |
 | `npm run build` | Build the React app (`apps/pos/dist`) and compile the server (`apps/server/dist`) |
 | `npm run backup` | Back up the live database now |
+| `npm run desktop` | Build and open the Windows app from source (set `JILMART_DESKTOP_DATA` to try it on a throw-away data folder) |
+| `npm run dist` | Make the Windows installer: `apps/desktop/release/JilMart-POS-Setup-<version>.exe` |
+| `npm run test:app -w @jilmart/desktop` | Drive the real Windows app: wizard, built-in server, till, data import |
 
 ---
 

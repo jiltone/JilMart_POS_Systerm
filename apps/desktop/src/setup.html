@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>JilMart POS — Setup</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #f1f5f9; color: #0f172a; font-size: 14px; }
+  header { background: #0f172a; color: #fff; padding: 22px 32px; display: flex; align-items: center; gap: 14px; }
+  header .logo { width: 42px; height: 42px; border-radius: 10px; background: #10b981; display: grid; place-items: center; font-size: 22px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header p { margin: 2px 0 0; color: #94a3b8; font-size: 13px; }
+  main { padding: 24px 32px 100px; }
+  h2 { font-size: 15px; margin: 22px 0 10px; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .choice { background: #fff; border: 2px solid #e2e8f0; border-radius: 14px; padding: 18px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .choice:hover { border-color: #94a3b8; }
+  .choice.on { border-color: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.15); }
+  .choice .big { font-size: 26px; }
+  .choice strong { display: block; font-size: 15px; margin: 6px 0 4px; }
+  .choice span { color: #64748b; font-size: 13px; line-height: 1.45; }
+  .panel { background: #fff; border-radius: 14px; padding: 18px 20px; margin-top: 16px; }
+  label.field { display: block; margin-bottom: 14px; }
+  label.field > span { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type=text], input[type=number] { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 9px; }
+  input:focus { outline: 2px solid #10b981; border-color: transparent; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input { flex: 1; }
+  button.btn { font: inherit; font-weight: 600; border: 0; border-radius: 9px; padding: 9px 14px; cursor: pointer; white-space: nowrap; }
+  .btn-primary { background: #10b981; color: #fff; }
+  .btn-primary:disabled { background: #94a3b8; cursor: default; }
+  .btn-secondary { background: #e2e8f0; color: #0f172a; }
+  .check { display: flex; gap: 9px; align-items: flex-start; margin: 9px 0; cursor: pointer; }
+  .check input { margin-top: 3px; }
+  .hint { color: #64748b; font-size: 12.5px; margin-top: 5px; line-height: 1.45; }
+  .ok { color: #059669; font-weight: 600; }
+  .err { color: #dc2626; font-weight: 600; }
+  .found button { display: block; width: 100%; text-align: left; margin-top: 6px; background: #ecfdf5; color: #065f46; }
+  .note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 12px; line-height: 1.45; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #e2e8f0; padding: 14px 32px; display: flex; justify-content: space-between; align-items: center; }
+  .muted { color: #94a3b8; font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🛒</div>
+  <div><h1 id="title">Welcome to JilMart POS</h1><p id="subtitle">Let's set up this computer. It takes a minute.</p></div>
+</header>
+<main>
+  <h2>How will this computer be used?</h2>
+  <div class="choices">
+    <button class="choice" data-mode="server" type="button">
+      <div class="big">🖥️</div><strong>Main computer</strong>
+      <span>Keeps the shop's data and runs the server for all tills. It is a till too. Only one computer in the shop does this.</span>
+    </button>
+    <button class="choice" data-mode="till" type="button">
+      <div class="big">🧾</div><strong>Extra till</strong>
+      <span>Connects to the main computer over the shop network. Keeps selling if the network drops.</span>
+    </button>
+  </div>
+
+  <section class="panel" id="server-panel" hidden>
+    <label class="field"><span>Shop data</span>
+      <div class="row">
+        <input type="text" id="db" readonly placeholder="Start with a new, empty shop">
+        <button class="btn btn-secondary" id="pick-db" type="button">Use existing data…</button>
+      </div>
+      <div class="hint" id="db-info">Already using JilMart? Choose your <b>jilmart.db</b> (for example <b>D:\Project\JilMart_POS_Systerm\database\jilmart.db</b>). It is copied safely, even while the old version is running.</div>
+    </label>
+    <label class="field"><span>Daily backups go to</span>
+      <div class="row">
+        <input type="text" id="backup" readonly>
+        <button class="btn btn-secondary" id="pick-backup" type="button">Change…</button>
+      </div>
+      <div class="hint">Choose another drive, a USB disk or a Google Drive folder, so a broken disk doesn't take the backups with it.</div>
+    </label>
+    <label class="field" style="max-width:220px"><span>Network port</span>
+      <input type="number" id="port" min="1024" max="65535">
+    </label>
+    <div class="note">When JilMart starts, Windows may ask whether to allow it on the network. Choose <b>Allow</b> (private networks) — the other tills need it.
+      <div id="addresses" class="hint"></div></div>
+  </section>
+
+  <section class="panel" id="till-panel" hidden>
+    <label class="field"><span>Main computer's address</span>
+      <div class="row">
+        <input type="text" id="server-url" placeholder="e.g. 192.168.1.10:3000">
+        <button class="btn btn-secondary" id="test" type="button">Test</button>
+        <button class="btn btn-secondary" id="find" type="button">🔍 Find</button>
+      </div>
+      <div class="hint" id="test-result">The address is shown on the main computer: right-click the JilMart icon next to the clock.</div>
+      <div class="found" id="found"></div>
+    </label>
+  </section>
+
+  <section class="panel" id="common-panel" hidden>
+    <label class="check"><input type="checkbox" id="autostart"> <span>Start JilMart when Windows starts</span></label>
+    <label class="check"><input type="checkbox" id="kiosk"> <span>Full screen, without the window frame (kiosk) — press <b>Ctrl+Shift+S</b> for these settings later</span></label>
+    <label class="check"><input type="checkbox" id="display"> <span>Show the customer display full screen on the second monitor</span></label>
+  </section>
+</main>
+<footer>
+  <span class="muted" id="version"></span>
+  <div class="row">
+    <button class="btn btn-secondary" id="cancel" type="button" hidden>Cancel</button>
+    <button class="btn btn-primary" id="save" type="button" disabled>Start JilMart</button>
+  </div>
+</footer>
+<script>
+  const $ = id => document.getElementById(id);
+  const api = window.jmDesktop.setup;
+  let cfg, mode = null, importDb = '', tested = '';
+
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll('.choice').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    $('server-panel').hidden = m !== 'server';
+    $('till-panel').hidden = m !== 'till';
+    $('common-panel').hidden = false;
+    refresh();
+  }
+  function refresh() {
+    $('save').disabled = !mode || (mode === 'till' && !$('server-url').value.trim());
+  }
+  function showTest(r) {
+    $('test-result').className = 'hint ' + (r.ok ? 'ok' : 'err');
+    $('test-result').textContent = r.ok ? `✓ Connected to ${r.store} (${r.url})` : `✗ ${r.error}`;
+    if (r.ok) { $('server-url').value = r.url; tested = r.url; }
+    refresh();
+  }
+
+  (async () => {
+    const s = await api.get();
+    cfg = s.config;
+    $('version').textContent = `Version ${s.version} · Data: ${s.dataDir}`;
+    if (!s.first) { $('title').textContent = 'JilMart POS settings'; $('subtitle').textContent = 'Changes apply after JilMart restarts.'; $('cancel').hidden = false; $('save').textContent = 'Save and restart'; }
+    $('port').value = cfg.port;
+    $('backup').value = cfg.backupDir || (s.dataDir + '\\backups');
+    $('server-url').value = cfg.serverUrl;
+    $('autostart').checked = cfg.autostart; $('kiosk').checked = cfg.kiosk; $('display').checked = cfg.displayOnSecond;
+    if (s.hasDatabase) $('db').placeholder = 'Keep the shop data already on this computer';
+    $('addresses').innerHTML = s.addresses.length
+      ? 'Other tills will connect to: ' + s.addresses.map(a => `<b>${a}:${cfg.port}</b>`).join(' or ')
+      : 'This computer is not on a network yet.';
+    if (!s.first) setMode(cfg.mode);
+  })();
+
+  document.querySelectorAll('.choice').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  $('server-url').oninput = () => { tested = ''; refresh(); };
+  $('test').onclick = async () => { $('test-result').className = 'hint'; $('test-result').textContent = 'Checking…'; showTest(await api.test($('server-url').value)); };
+  $('find').onclick = async () => {
+    $('found').innerHTML = ''; $('test-result').className = 'hint'; $('test-result').textContent = 'Looking on the shop network (about 10 seconds)…';
+    const list = await api.find(Number($('port').value) || 3000);
+    $('test-result').textContent = list.length ? 'Found — click one:' : 'No JilMart server found. Is JilMart running on the main computer, and did Windows allow it on the network?';
+    list.forEach(f => {
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button';
+      b.textContent = `🖥️ ${f.store} — ${f.url}`;
+      b.onclick = () => { $('found').innerHTML = ''; showTest({ ok: true, url: f.url, store: f.store }); };
+      $('found').appendChild(b);
+    });
+  };
+  $('pick-db').onclick = async () => {
+    try {
+      const r = await api.pickDb();
+      if (!r) return;
+      importDb = r.path; $('db').value = r.path;
+      $('db-info').className = 'hint ok';
+      $('db-info').textContent = `✓ ${r.products} products and ${r.sales} sales will be copied to this computer.`;
+    } catch (e) { $('db-info').className = 'hint err'; $('db-info').textContent = '✗ ' + String(e.message || e).replace(/^.*Error: /, ''); }
+  };
+  $('pick-backup').onclick = async () => { const d = await api.pickFolder(); if (d) $('backup').value = d; };
+  $('port').oninput = () => { $('addresses').innerHTML = $('addresses').innerHTML.replace(/:\d+<\/b>/g, `:${$('port').value}</b>`); };
+  $('cancel').onclick = () => window.close();
+  $('save').onclick = async () => {
+    if (mode === 'till' && !tested) {
+      const r = await api.test($('server-url').value);
+      showTest(r);
+      if (!r.ok && !confirm('The main computer did not answer. Save this address anyway?')) return;
+    }
+    $('save').disabled = true; $('save').textContent = 'Starting…';
+    const defaultBackup = $('backup').value.endsWith('\\backups') && $('backup').value.startsWith((await api.get()).dataDir);
+    try {
+      await api.save({
+        mode, serverUrl: $('server-url').value, port: Number($('port').value) || 3000,
+        backupDir: defaultBackup ? '' : $('backup').value,
+        autostart: $('autostart').checked, kiosk: $('kiosk').checked, displayOnSecond: $('display').checked,
+      }, mode === 'server' ? importDb : '');
+    } catch (e) {
+      alert(String(e.message || e).replace(/^.*Error: /, ''));
+      $('save').disabled = false; $('save').textContent = 'Start JilMart';
+    }
+  };
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { POS_APP_DIR, PUBLIC_DIR } from './paths';
+import { POS_APP_DIR, PUBLIC_DIR, vendorFile } from './paths';
 import { requireAuth } from './lib/auth';
 
 // Builds the web app without starting it, so the shop server (index.ts), the
@@ -20,10 +20,10 @@ export function createApp() {
   });
 
   // Shared code the browser pages load (same files the server uses)
-  app.get('/js/pricing.js', (req, res) => res.sendFile(require.resolve('@jilmart/shared/pricing')));
-  app.get('/js/lankaqr.js', (req, res) => res.sendFile(require.resolve('@jilmart/shared/lankaqr')));
+  app.get('/js/pricing.js', (req, res) => res.sendFile(vendorFile('pricing')));
+  app.get('/js/lankaqr.js', (req, res) => res.sendFile(vendorFile('lankaqr')));
   // QR code generator for receipts and LankaQR (served locally so it works offline)
-  app.get('/vendor/qrcode.js', (req, res) => res.sendFile(require.resolve('qrcode-generator')));
+  app.get('/vendor/qrcode.js', (req, res) => res.sendFile(vendorFile('qrcode')));
   // index: false — "/" is the new checkout, not the old public/index.html
   app.use(express.static(PUBLIC_DIR, { index: false }));
 
