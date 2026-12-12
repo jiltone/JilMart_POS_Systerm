@@ -4,9 +4,10 @@
    network first, so updates show up as soon as the server is back.
    API calls are never cached — offline sales go through the outbox instead.
    ─────────────────────────────────────────────────────────────────────────── */
-const CACHE = 'jilmart-v4';
+const CACHE = 'jilmart-v5';
 const SHELL = [
-  '/', '/inventory', '/reports', '/settings', '/display', '/customers', '/promotions', '/purchasing', '/insights', '/owner',
+  '/app/', '/classic', '/inventory', '/reports', '/settings', '/display', '/customers', '/promotions', '/purchasing',
+  '/insights', '/owner',
   '/css/main.css',
   '/js/app.js', '/js/pricing.js', '/js/printer.js', '/js/offline.js', '/js/checkout.js',
   '/js/customers.js', '/js/promotions.js', '/js/purchasing.js', '/js/insights.js', '/js/owner.js',
@@ -15,8 +16,22 @@ const SHELL = [
   '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 
+// The new checkout's files have build-specific names: read them from its page
+async function appAssets() {
+  try {
+    const html = await (await fetch('/app/', { cache: 'no-store' })).text();
+    return [...html.matchAll(/(?:src|href)="(\/app\/assets\/[^"]+)"/g)].map(m => m[1]);
+  } catch { return []; }
+}
+
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const urls = [...SHELL, ...await appAssets()];
+    // One missing page must not stop the rest being cached
+    await Promise.all(urls.map(u => cache.add(u).catch(() => {})));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', e => {
@@ -36,7 +51,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     fetch(req)
       .then(res => {
-        if (res.ok) {
+        if (res.ok && !res.redirected) {
           const copy = res.clone();
           caches.open(CACHE).then(c => c.put(req, copy));
         }
@@ -44,7 +59,8 @@ self.addEventListener('fetch', e => {
       })
       .catch(() =>
         caches.match(req, { ignoreSearch: true })
-          .then(hit => hit || (req.mode === 'navigate' ? caches.match('/') : Response.error()))
+          // Offline and never seen this page: open the checkout
+          .then(hit => hit || (req.mode === 'navigate' ? caches.match('/app/') : Response.error()))
       )
   );
 });

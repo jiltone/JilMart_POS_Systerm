@@ -69,6 +69,7 @@ export interface TransactionItem {
   promo_name: string | null;
   is_weighed?: number;
   pack_id?: number | null;
+  refunded_qty?: number;
 }
 
 export interface Transaction {
@@ -93,11 +94,41 @@ export interface Transaction {
   points_redeemed: number;
   points_value: number;
   receipt_token?: string;
-  customer?: Customer;
+  customer?: Customer | null;
   items: TransactionItem[];
+  void_reason?: string | null;
+  refunds?: Refund[];
+  offline?: boolean;            // made on this till while the server was unreachable
 }
 
 export type PaymentMethod = Transaction['payment_method'];
+
+export interface RefundItem { transaction_item_id: number; product_id: number; name: string; quantity: number; amount: number; restock: number }
+export interface Refund {
+  id: number;
+  refund_number: string;
+  receipt_number?: string;
+  amount: number;
+  method: 'CASH' | 'CARD' | 'MOBILE';
+  reason: string;
+  cashier_name?: string;
+  created_at: string;
+  items?: RefundItem[];
+}
+
+export interface ZSummary {
+  sales_count: number; gross_sales: number; discounts: number; tax: number; net_sales: number;
+  cash_sales: number; card_sales: number; mobile_sales: number; card_count?: number; mobile_count?: number;
+  voids: { count: number; total: number };
+  refunds: { method: string; count: number; total: number }[];
+  refund_total: number; cash_refunds: number; opening_float: number; expected_cash: number;
+  counted_cash?: number; variance?: number;
+}
+export interface ClosedShift extends Omit<Shift, 'summary'> { cashier_name: string; closed_at: string; notes: string; summary: ZSummary }
+
+export interface PrinterInfo { id: string; name: string; host: string; port: number }
+
+export interface Dashboard { lowStock: number; expiring: number }
 
 export interface PaymentExtra {
   cash_given?: number;

@@ -9,7 +9,8 @@ import { LankaQR, Pricing } from '../lib/shared';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
 import { toast } from '../store/ui';
-import { displaySend, sendCartToDisplay } from './actions';
+import { readScale, scaleConfigured } from '../lib/printer';
+import { displaySend, printReceipt, sendCartToDisplay } from './actions';
 
 // ── Open shift ───────────────────────────────────────────────────────────────
 export function OpenShiftDialog() {
@@ -42,16 +43,31 @@ export function OpenShiftDialog() {
 // ── Weigh a loose item ───────────────────────────────────────────────────────
 export function WeighDialog({ product, onAdd, onClose }: { product: Product; onAdd(kg: number): void; onClose(): void }) {
   const [kg, setKg] = useState('');
+  const [reading, setReading] = useState(false);
+  const hasScale = scaleConfigured();
   const n = Pricing.r3(Number(kg) || 0);
   const add = () => { if (n > 0) onAdd(n); else toast('Enter the weight in kg', 'warning'); };
+
+  const read = async () => {
+    setReading(true);
+    try { setKg((await readScale()).toFixed(3)); }
+    catch (e) { toast('Scale: ' + (e as Error).message, 'error', 5000); }
+    finally { setReading(false); }
+  };
+  // With a scale connected, read it straight away
+  useEffect(() => { if (hasScale) void read(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <Modal title={`⚖ ${product.name}`} size="sm" onClose={onClose}
       footer={<><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={add}>Add to cart</button></>}>
       <p className="muted mb-12">{money(product.retail_price)} per kg</p>
       <label className="field">
         <span>Weight (kg)</span>
-        <input className="big-input" type="number" min="0.001" step="0.001" autoFocus placeholder="e.g. 1.250" value={kg}
-          onChange={e => setKg(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); }} />
+        <div className="row-inputs">
+          <input className="big-input grow" type="number" min="0.001" step="0.001" autoFocus placeholder="e.g. 1.250" value={kg}
+            onChange={e => setKg(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); }} />
+          {hasScale && <button className="btn btn-secondary" onClick={read} disabled={reading}>{reading ? 'Reading…' : '⚖ Read scale'}</button>}
+        </div>
       </label>
       <div className="sum-row"><span>Price</span><strong>{money(Pricing.r2(n * product.retail_price))}</strong></div>
     </Modal>
@@ -213,27 +229,24 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
 }
 
 // ── Receipt ──────────────────────────────────────────────────────────────────
-export function ReceiptDialog({ txn, onNewSale }: { txn: Transaction; onNewSale(): void }) {
+export function ReceiptDialog({ txn, onNewSale, onSend }: { txn: Transaction; onNewSale(): void; onSend(): void }) {
   const st = usePos(s => s.settings);
   const text = receiptText(txn, st);
-  const link = receiptUrl(txn, st);
+  const link = txn.offline ? '' : receiptUrl(txn, st);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); onNewSale(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !(e.target as HTMLElement).closest('input')) { e.preventDefault(); onNewSale(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onNewSale]);
 
-  const print = () => {
-    const root = document.getElementById('print-root');
-    if (root) root.innerHTML = `<pre>${text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!))}</pre>${link ? `<div class="print-qr">${qrSvg(link, 3)}</div>` : ''}`;
-    window.print();
-  };
-
   return (
-    <Modal title="🧾 Receipt" onClose={onNewSale}
+    <Modal title={txn.offline ? '🧾 Receipt (saved offline)' : '🧾 Receipt'} onClose={onNewSale}
       footer={<>
-        <button className="btn btn-secondary" onClick={print}>🖨️ Print</button>
+        <button className="btn btn-secondary" onClick={() => printReceipt(txn)}>🖨️ Print</button>
+        {!txn.offline && <button className="btn btn-secondary" onClick={onSend}>📱 Send</button>}
         <button className="btn btn-primary" onClick={onNewSale} autoFocus>✚ New sale <kbd>Enter</kbd></button>
       </>}>
       <div className="receipt-paper">

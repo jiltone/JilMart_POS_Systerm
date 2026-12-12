@@ -119,7 +119,13 @@ test('the old screens still work next to the new one', async ({ page, request })
   await ensureShift(request, 'Mary', '2222');
   await uiLogin(page, 'Mary', '2222');
   await expect(page.getByText(/Shift #\d+/)).toBeVisible();
+  // The shop address now opens the new checkout
   await page.goto('/');
-  // Same login session: the old checkout opens without asking again
+  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(page.getByText(/Shift #\d+/)).toBeVisible();
+  // The old checkout is kept at /classic and shares the login
+  await page.goto('/classic');
+  await expect(page.locator('#login-overlay')).toHaveClass(/hidden/);
+  await page.goto('/inventory');
   await expect(page.locator('#login-overlay')).toHaveClass(/hidden/);
 });

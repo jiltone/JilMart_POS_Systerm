@@ -33,6 +33,10 @@ export const session = {
 let onLoggedOut: () => void = () => {};
 export function setLoggedOutHandler(fn: () => void) { onLoggedOut = fn; }
 
+// Told whether each call reached the server (drives the Online/Offline light)
+let onConnection: (online: boolean) => void = () => {};
+export function setConnectionHandler(fn: (online: boolean) => void) { onConnection = fn; }
+
 export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -43,8 +47,10 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   try {
     res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
+    onConnection(false);
     throw new ApiError('Server not reachable', 0, {}, true);
   }
+  onConnection(true);
   let data: any = null;
   try { data = await res.json(); } catch { /* empty body */ }
 

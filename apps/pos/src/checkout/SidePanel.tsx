@@ -1,13 +1,12 @@
 // Right side of the till: total, customer, search, quick keys, payment buttons.
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import type { PaymentMethod, Product } from '../api/types';
-import { get } from '../api/client';
 import { money } from '../lib/format';
 import type { CartTotals } from '../lib/totals';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
 import { toast } from '../store/ui';
-import { addProduct, lookupCode, search } from './actions';
+import { addProduct, lookupCode, productById, search } from './actions';
 
 export interface SearchHandle { focus(): void }
 
@@ -66,8 +65,8 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
 
   const quickKey = async (k: (typeof quickKeys)[number]) => {
     if (k.product_id) {
-      try { pick(await get<Product>(`/api/products/${k.product_id}`)); }
-      catch { toast('Product not found', 'error'); }
+      const p = await productById(k.product_id);
+      if (p) pick(p); else toast('Product not found', 'error');
     } else {
       const price = k.price > 0 ? k.price : Number(window.prompt(`Price for "${k.name}" (LKR):`) || 0);
       if (price > 0) onCustomItem(k.name, price);

@@ -194,15 +194,18 @@ npm start
 
 Open your browser at **http://localhost:3000**
 
-### 🆕 The new checkout (React) — try it
-The new checkout screen runs next to the current one while it is being finished:
+### 🆕 The checkout (React)
+`http://localhost:3000` now opens the new checkout (it lives at `/app`). It does everything the old one did:
+selling, offline selling, returns / voids / reprints (**F8**), close shift with Z-report, till setup
+(**⚙ Till**: network or USB printer, cash drawer, scale, customer display), sending receipts by SMS / WhatsApp,
+and adding a product at the till (**F2**, supervisors).
 
-- **New checkout:** `http://localhost:3000/app` (other tills: `http://<server-ip>:3000/app`)
-- **Current checkout:** `http://localhost:3000/` — still used for returns, close shift / Z-report, till setup,
-  direct receipt printing and offline selling, until those move to the new screen
+- **Back office** (Inventory, Reports, Settings…): the **Back office ↗** button, or `http://localhost:3000/inventory`
+- **Old checkout**, kept for now as a fallback: `http://localhost:3000/classic`
 
-Both use the same login, so you can switch between them with **Full menu ↗**. `npm start` builds the new
-screen automatically.
+All screens share the same login. `npm start` builds the checkout automatically.
+
+> Tills set up with the old checkout keep their printer and till name — the new checkout reads the same settings.
 
 ### 🖧 Using several tills
 Run the server on **one** computer (the "server PC"). When it starts it prints addresses like:

@@ -24,7 +24,8 @@ export function createApp() {
   app.get('/js/lankaqr.js', (req, res) => res.sendFile(require.resolve('@jilmart/shared/lankaqr')));
   // QR code generator for receipts and LankaQR (served locally so it works offline)
   app.get('/vendor/qrcode.js', (req, res) => res.sendFile(require.resolve('qrcode-generator')));
-  app.use(express.static(PUBLIC_DIR));
+  // index: false — "/" is the new checkout, not the old public/index.html
+  app.use(express.static(PUBLIC_DIR, { index: false }));
 
   // Public: login screen, health check, live events (own token check), till launcher
   app.use('/api/auth', require('./routes/auth'));
@@ -60,11 +61,15 @@ export function createApp() {
     res.sendFile(index);
   });
 
+  // Back-office pages (still the HTML/JS versions)
   const page = (name: string) => path.join(PUBLIC_DIR, name + '.html');
   for (const name of ['inventory', 'reports', 'settings', 'display', 'customers', 'promotions', 'purchasing', 'insights', 'owner']) {
     app.get('/' + name, (req, res) => res.sendFile(page(name)));
   }
-  app.get('*', (req, res) => res.sendFile(page('index')));
+  // The previous checkout, kept for a while in case it is needed
+  app.get('/classic', (req, res) => res.sendFile(page('index')));
+  // Everything else — including "/" and the till launcher — opens the checkout
+  app.get('*', (req, res) => res.redirect(302, '/app/'));
 
   // Routes throw { status, error } for expected problems (bad input, no stock…)
   const onError: ErrorRequestHandler = (err, req, res, _next) => {

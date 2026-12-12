@@ -1,21 +1,29 @@
 // Receipt text in fixed-width columns: the same layout the thermal printers
 // use (Settings → Receipt → printer width: 48 for 80mm paper, 32 for 58mm).
-import type { Settings, Transaction } from '../api/types';
+import type { ClosedShift, Refund, Settings, Transaction } from '../api/types';
 import { amount, dateText, timeText } from './format';
 
-export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): string {
+// Column helpers shared by receipts, refund slips and Z-reports
+function layout(st: Settings) {
   const W = Number(st.printer_width) || 48;
   const padR = (v: unknown, n: number) => String(v).substring(0, n).padEnd(n);
   const padL = (v: unknown, n: number) => String(v).substring(0, n).padStart(n);
   const center = (v: string) => ' '.repeat(Math.max(0, Math.floor((W - v.length) / 2))) + v;
   const row = (label: string, value: string) => padR(label, W - 16) + padL(value, 16);
-  const line = '─'.repeat(W), dline = '═'.repeat(W);
-  const nameW = W - 24;
-
   const header = [center(st.store_name || 'JilMart Supermarket')];
   if (st.store_address) header.push(center(st.store_address));
   if (st.store_phone) header.push(center(st.store_phone));
   if (st.vat_number) header.push(center('VAT Reg No: ' + st.vat_number));
+  return { W, padR, padL, center, row, line: '─'.repeat(W), dline: '═'.repeat(W), header };
+}
+
+const when = (d: string, W: number) => W >= 40
+  ? [`Date    : ${dateText(d)}   Time: ${timeText(d)}`]
+  : [`Date    : ${dateText(d)}`, `Time    : ${timeText(d)}`];
+
+export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): string {
+  const { W, padR, padL, center, row, line, dline, header } = layout(st);
+  const nameW = W - 24;
 
   const items = txn.items.map(i => {
     const gross = Math.round(i.price_at_sale * i.quantity * 100) / 100;
@@ -58,9 +66,7 @@ export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): str
     dline,
     `Receipt : ${txn.receipt_number}`,
     txn.till ? `Till    : ${txn.till}` : null,
-    ...(W >= 40
-      ? [`Date    : ${dateText(txn.created_at)}   Time: ${timeText(txn.created_at)}`]
-      : [`Date    : ${dateText(txn.created_at)}`, `Time    : ${timeText(txn.created_at)}`]),
+    ...when(txn.created_at, W),
     `Cashier : ${txn.cashier_name || '—'}`,
     line,
     W >= 40 ? `${padR('Product', nameW)}${padL('Qty', 4)}${padL('Price', 9)}${padL('Total', 11)}` : `${padR('Product', W - 11)}${padL('Total', 11)}`,
@@ -94,4 +100,65 @@ export function receiptUrl(txn: Transaction, st: Settings): string {
   const base = String(st.public_url || '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base) || !txn.receipt_token) return '';
   return `${base}/r/${txn.receipt_token}`;
+}
+
+// A line to sign on that never runs past the paper edge
+const signLine = (label: string, W: number) => label + '_'.repeat(Math.max(8, Math.min(20, W - label.length)));
+
+// Slip for the customer to sign when goods are returned
+export function refundText(r: Refund, st: Settings): string {
+  const { W, padR, padL, center, row, line, dline, header } = layout(st);
+  return [
+    header.join('\n'), dline, center('REFUND / RETURN'), dline,
+    `Refund  : ${r.refund_number}`,
+    `Receipt : ${r.receipt_number ?? ''}`,
+    ...when(r.created_at, W),
+    `Cashier : ${r.cashier_name ?? ''}`,
+    line,
+    ...(r.items || []).map(i => `${padR(i.name, W - 20)}${padL('×' + i.quantity, 5)}${padL(amount(i.amount), 15)}`),
+    line,
+    row(`REFUNDED (${r.method}):`, amount(r.amount)),
+    `Reason  : ${r.reason}`,
+    dline, '', signLine('Customer sign: ', W),
+  ].join('\n');
+}
+
+// End-of-shift report: what was sold and whether the drawer balances
+export function zReportText(shift: ClosedShift, st: Settings): string {
+  const { W, center, row, line, dline, header } = layout(st);
+  const s = shift.summary;
+  const v = s.variance ?? 0;
+  const refundCount = s.refunds.reduce((n, r) => n + r.count, 0);
+  return [
+    header.join('\n'), dline, center('Z-REPORT  (END OF SHIFT)'), dline,
+    `Shift   : #${shift.id}`,
+    `Cashier : ${shift.cashier_name}`,
+    `Opened  : ${dateText(shift.opened_at)} ${timeText(shift.opened_at)}`,
+    `Closed  : ${dateText(shift.closed_at)} ${timeText(shift.closed_at)}`,
+    line,
+    row('Sales count:', String(s.sales_count)),
+    row('Gross sales:', amount(s.gross_sales)),
+    row('Discounts given:', amount(s.discounts)),
+    s.tax > 0 ? row('VAT included:', amount(s.tax)) : null,
+    row(`Refunds (${refundCount}):`, '-' + amount(s.refund_total)),
+    row('NET SALES:', amount(s.net_sales)),
+    row(`Voided sales (${s.voids.count}):`, amount(s.voids.total)),
+    line,
+    'BY PAYMENT',
+    row('  Cash:', amount(s.cash_sales)),
+    row(`  Card${s.card_count != null ? ` (${s.card_count} slips)` : ''}:`, amount(s.card_sales)),
+    row(`  Mobile${s.mobile_count != null ? ` (${s.mobile_count})` : ''}:`, amount(s.mobile_sales)),
+    line,
+    'CASH DRAWER',
+    row('  Opening float:', amount(s.opening_float)),
+    row('  + Cash sales:', amount(s.cash_sales)),
+    row('  - Cash refunds:', amount(s.cash_refunds)),
+    row('  Expected cash:', amount(s.expected_cash)),
+    row('  Counted cash:', amount(s.counted_cash ?? 0)),
+    dline,
+    row(Math.abs(v) < 0.005 ? 'BALANCED' : v > 0 ? 'OVER by:' : 'SHORT by:', amount(Math.abs(v))),
+    dline,
+    shift.notes ? 'Notes: ' + shift.notes : null,
+    '', signLine('Cashier sign: ', W), '', signLine('Supervisor sign: ', W),
+  ].filter((l): l is string => l !== null).join('\n');
 }
