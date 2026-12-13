@@ -102,6 +102,14 @@ describe('cloud backup', () => {
     expect(objects.size).toBe(0);                         // the test file is cleaned up
   });
 
+  it('accepts the endpoint copied with the bucket on the end (as Cloudflare shows it)', async () => {
+    await s.api('PUT', '/api/inventory/settings', { cloud_endpoint: endpoint + '/shop-backups/' }, admin);
+    const t = await s.api('POST', '/api/admin/cloud/test', undefined, admin);
+    expect(t.status).toBe(200);
+    expect(seen.at(-1)!.url).toMatch(/^\/shop-backups\/jilmart-main\/connection-test-/);
+    await s.api('PUT', '/api/inventory/settings', { cloud_endpoint: endpoint }, admin);
+  });
+
   it('uploads as soon as it is switched on, locked', async () => {
     await s.api('PUT', '/api/inventory/settings', { cloud_enabled: '1' }, admin);
     await waitFor(() => objects.size === 1);

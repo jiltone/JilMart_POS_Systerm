@@ -41,8 +41,16 @@ function regionFor(c) {
 const folder = c => (c.cloud_folder || 'jilmart').replace(/^\/+|\/+$/g, '') + '/';
 const enc = k => k.split('/').map(encodeURIComponent).join('/');
 
+// Cloudflare shows the S3 address with the bucket on the end; accept that too
+function cleanEndpoint(endpoint, bucket) {
+  let e = String(endpoint || '').trim().replace(/\/+$/, '');
+  const b = String(bucket || '').trim();
+  if (b && e.toLowerCase().endsWith('/' + b.toLowerCase())) e = e.slice(0, -(b.length + 1));
+  return e.replace(/\/+$/, '');
+}
+
 function store(c) {
-  const endpoint = String(c.cloud_endpoint).trim().replace(/\/+$/, '');
+  const endpoint = cleanEndpoint(c.cloud_endpoint, c.cloud_bucket);
   if (!/^https?:\/\//.test(endpoint)) throw new Error('The endpoint must start with https://');
   const aws = new AwsClient({ accessKeyId: c.cloud_access_key.trim(), secretAccessKey: c.cloud_secret_key.trim(),
     service: 's3', region: regionFor(c), retries: 2 });
@@ -168,4 +176,4 @@ function status() {
   };
 }
 
-module.exports = { SECRETS, cfg, enabled, configured, encrypt, decrypt, uploadFile, listCloud, download, test, status };
+module.exports = { cleanEndpoint, SECRETS, cfg, enabled, configured, encrypt, decrypt, uploadFile, listCloud, download, test, status };

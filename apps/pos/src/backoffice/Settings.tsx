@@ -459,7 +459,7 @@ function BackupsTab({ s, save }: { s: SettingsMap; save: Save }) {
 }
 
 function CloudCard({ s, save, cloud, reload }: { s: SettingsMap; save: Save; cloud: CloudState | null; reload: () => void }) {
-  const { f, bind } = useForm(s, { cloud_enabled: '0', cloud_endpoint: '', cloud_region: '', cloud_bucket: '', cloud_folder: 'jilmart', cloud_access_key: '', cloud_keep_days: '30' });
+  const { f, setF, bind } = useForm(s, { cloud_enabled: '0', cloud_endpoint: '', cloud_region: '', cloud_bucket: '', cloud_folder: 'jilmart', cloud_access_key: '', cloud_keep_days: '30' });
   const [secret, setSecret] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -468,7 +468,12 @@ function CloudCard({ s, save, cloud, reload }: { s: SettingsMap; save: Save; clo
   const hasSecret = s.cloud_secret_key_set === '1', hasPw = s.cloud_password_set === '1';
 
   async function saveCloud(): Promise<boolean> {
-    const endpoint = f.cloud_endpoint.trim().replace(/\/+$/, '');
+    let endpoint = f.cloud_endpoint.trim().replace(/\/+$/, '');
+    const bucket = f.cloud_bucket.trim();
+    if (bucket && endpoint.toLowerCase().endsWith('/' + bucket.toLowerCase())) {   // Cloudflare shows it with the bucket on the end
+      endpoint = endpoint.slice(0, -(bucket.length + 1)).replace(/\/+$/, '');
+      setF(x => ({ ...x, cloud_endpoint: endpoint }));
+    }
     if (endpoint && !/^https:\/\//.test(endpoint)) { toast('The endpoint must start with https://', 'warning'); return false; }
     if (pw || pw2) {
       if (pw.length < 10) { toast('Use a backup password of at least 10 characters', 'warning'); return false; }
@@ -521,7 +526,7 @@ function CloudCard({ s, save, cloud, reload }: { s: SettingsMap; save: Save; clo
     <div className="grid-2">
       <Field label="Cloud backup"><select {...bind('cloud_enabled')}><option value="0">Off</option><option value="1">On: upload every backup</option></select></Field>
       <Field label="Keep cloud backups for (days)" hint="At least the newest 7 are always kept."><input type="number" min="7" {...bind('cloud_keep_days')} /></Field>
-      <Field label="Endpoint (S3 address)" wide hint={<>R2: https://&lt;account-id&gt;.r2.cloudflarestorage.com · B2: https://s3.&lt;region&gt;.backblazeb2.com</>}>
+      <Field label="Endpoint (S3 address)" wide hint={<>Without the bucket name on the end. R2: https://&lt;account-id&gt;.r2.cloudflarestorage.com · B2: https://s3.&lt;region&gt;.backblazeb2.com</>}>
         <input {...bind('cloud_endpoint')} placeholder="https://…" /></Field>
       <Field label="Bucket name"><input {...bind('cloud_bucket')} /></Field>
       <Field label="Folder in the bucket" hint="Use a different folder for each shop."><input {...bind('cloud_folder')} /></Field>
