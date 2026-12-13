@@ -251,7 +251,7 @@ export function TillSetupDialog({ onClose }: { onClose(): void }) {
   };
 
   const openDisplay = () => {
-    const w = window.open('/display', 'jm-customer-display', 'popup,width=1024,height=768');
+    const w = window.open('/app/display', 'jm-customer-display', 'popup,width=1024,height=768');
     if (!w) toast('Allow pop-ups to open the customer display', 'warning');
     else toast('Drag the new window to the customer screen and press F11', 'info', 5000);
   };

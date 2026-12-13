@@ -41,7 +41,7 @@ jobs:
         run: |
           B="$GITHUB_WORKSPACE/apps/desktop/build"
           JILMART_TEST_BUNDLE="$B/app/server.cjs" JILMART_TEST_ELECTRON="$GITHUB_WORKSPACE/node_modules/electron/dist/electron.exe" \
-          JILMART_PUBLIC_DIR="$B/web/public" POS_APP_DIR="$B/web/pos" JILMART_VENDOR_DIR="$B/web/vendor" npx vitest run
+          JILMART_PUBLIC_DIR="$B/web/public" POS_APP_DIR="$B/web/pos" npx vitest run
 
       - name: Keep screenshots and traces if browser tests fail
         if: failure()

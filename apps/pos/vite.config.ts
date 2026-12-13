@@ -12,10 +12,10 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': SERVER,
-      '/vendor': SERVER,
-      '/display': SERVER,
-      '/js': SERVER,
-      '/css': SERVER,
+      '/sw.js': SERVER,
+      '/icons': SERVER,
+      '/manifest.webmanifest': SERVER,
+      '/till-launcher.bat': SERVER,
     },
   },
   // The shared pricing engine / LankaQR are CommonJS (UMD) so the server can

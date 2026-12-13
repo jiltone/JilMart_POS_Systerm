@@ -11,9 +11,3 @@ export const PUBLIC_DIR = path.resolve(process.env.JILMART_PUBLIC_DIR || path.jo
 export const POS_APP_DIR = path.resolve(process.env.POS_APP_DIR || path.join(ROOT, 'apps', 'pos', 'dist'));
 export const ENV_FILE   = path.resolve(process.env.JILMART_ENV_FILE || path.join(ROOT, '.env'));
 
-// Browser copies of shared code (pricing, LankaQR, QR generator). The desktop
-// app ships them in one folder because it has no node_modules to look in.
-const VENDOR_DIR = process.env.JILMART_VENDOR_DIR;
-export const vendorFile = (name: 'pricing' | 'lankaqr' | 'qrcode'): string => VENDOR_DIR
-  ? path.join(VENDOR_DIR, name + '.js')
-  : require.resolve(name === 'qrcode' ? 'qrcode-generator' : '@jilmart/shared/' + name);

@@ -128,17 +128,18 @@ test('fast scanning: every scan counts, none are joined together', async ({ page
   await expect(page.getByText('No product found')).toHaveCount(0);
 });
 
-test('the old screens still work next to the new one', async ({ page, request }) => {
+test('the shop address and old bookmarks open the app', async ({ page, request }) => {
   await ensureShift(request, 'Mary', '2222');
   await uiLogin(page, 'Mary', '2222');
   await expect(page.getByText(/Shift #\d+/)).toBeVisible();
-  // The shop address now opens the new checkout
   await page.goto('/');
   await expect(page).toHaveURL(/\/app\/$/);
   await expect(page.getByText(/Shift #\d+/)).toBeVisible();
-  // The old checkout is kept at /classic and shares the login
-  await page.goto('/classic');
-  await expect(page.locator('#login-overlay')).toHaveClass(/hidden/);
-  await page.goto('/inventory');
-  await expect(page.locator('#login-overlay')).toHaveClass(/hidden/);
+  // Old back-office addresses forward to the same screen in the app
+  await page.goto('/inventory?filter=lowstock');
+  await expect(page).toHaveURL(/\/app\/inventory\?filter=lowstock$/);
+  await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
+  // ...and back to the till without logging in again
+  await page.getByRole('link', { name: /Checkout/ }).click();
+  await expect(page.getByText(/Shift #\d+/)).toBeVisible();
 });

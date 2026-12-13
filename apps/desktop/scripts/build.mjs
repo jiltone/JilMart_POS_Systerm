@@ -50,10 +50,6 @@ for (const f of ['setup.html', 'offline.html']) fs.copyFileSync(path.join(DESKTO
 step('Copying the screens');
 fs.cpSync(path.join(ROOT, 'apps/server/public'), path.join(WEB, 'public'), { recursive: true });
 fs.cpSync(path.join(ROOT, 'apps/pos/dist'), path.join(WEB, 'pos'), { recursive: true });
-fs.mkdirSync(path.join(WEB, 'vendor'), { recursive: true });
-fs.copyFileSync(require.resolve('@jilmart/shared/pricing'), path.join(WEB, 'vendor/pricing.js'));
-fs.copyFileSync(require.resolve('@jilmart/shared/lankaqr'), path.join(WEB, 'vendor/lankaqr.js'));
-fs.copyFileSync(require.resolve('qrcode-generator'), path.join(WEB, 'vendor/qrcode.js'));
 
 step('Installing the app\'s own modules (for Electron\'s Node)');
 const appPkg = {

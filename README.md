@@ -88,7 +88,7 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 ### 🏷️ Promotions
 - **% off**, **special price**, **Buy N get M free** (cheapest goes free), **N for LKR X** bundles
 - For chosen products, a whole category, or everything; with start/end dates, weekdays and **happy-hour** times
-- Applied automatically at every till by one shared pricing engine (`public/js/pricing.js`) that runs on both the
+- Applied automatically at every till by one shared pricing engine (`packages/shared/pricing.js`) that runs on both the
   server and the till — so the screen, the receipt and the server always agree, **even offline**
 - Receipts show each offer and a **"YOU SAVED"** line; the customer display shows savings too
 
@@ -114,7 +114,7 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 - All plain statistics on your own server — no internet or AI needed
 
 ### 📱 Owner View (phone)
-- `/owner` — a phone-sized live dashboard: today's sales vs yesterday and last week *at the same time of day*,
+- **Owner view** (`/app/owner`) — a phone-sized live dashboard: today's sales vs yesterday and last week *at the same time of day*,
   hourly chart, cash/card/mobile, each till, open shifts and the cash each drawer should hold, top products,
   latest sales, and alerts (cash shortages, items about to run out, expiring stock, voids/refunds, failed SMS)
 - Updates instantly when any till sells; works in light and dark mode
@@ -228,18 +228,19 @@ npm start
 
 Open your browser at **http://localhost:3000**
 
-### 🆕 The checkout (React)
-`http://localhost:3000` now opens the new checkout (it lives at `/app`). It does everything the old one did:
+### 🖥️ The screens (React)
+Everything is one React app at `/app` — `http://localhost:3000` opens the checkout:
 selling, offline selling, returns / voids / reprints (**F8**), close shift with Z-report, till setup
 (**⚙ Till**: network or USB printer, cash drawer, scale, customer display), sending receipts by SMS / WhatsApp,
 and adding a product at the till (**F2**, supervisors).
 
-- **Back office** (Inventory, Reports, Settings…): the **Back office ↗** button, or `http://localhost:3000/inventory`
-- **Old checkout**, kept for now as a fallback: `http://localhost:3000/classic`
+- **Back office**: the **Back office ↗** button on the checkout — Inventory, Promotions, Purchasing, Customers,
+  Insights, Reports, Owner view and Settings, with a menu on the left. Moving between screens keeps the login.
+- What each role sees: cashiers get Inventory (read-only); supervisors everything except Settings; admins everything.
+- Old bookmarks such as `/inventory` or `/owner` still work — they open the same screen in the app.
+- **Customer display**: `/app/display` (opened from **⚙ Till**), no login needed.
 
-All screens share the same login. `npm start` builds the checkout automatically.
-
-> Tills set up with the old checkout keep their printer and till name — the new checkout reads the same settings.
+`npm start` builds the app automatically.
 
 ### 🖧 Using several tills
 Run the server on **one** computer (the "server PC"). When it starts it prints addresses like:
@@ -335,14 +336,15 @@ JilMart_POS_Systerm/
 ├── backups/                  # Automatic daily backups — not in git
 │
 ├── apps/
-│   ├── pos/                  # @jilmart/pos — NEW React checkout (Vite + React 19 + TypeScript + Zustand), served at /app
-│   │   └── src/              # api/ (client, types), store/ (cart, session, ui), checkout/ (screen, dialogs, actions),
-│   │                         # lib/ (totals with the shared engine, receipt text, QR), screens/Login.tsx, *.test.ts(x)
+│   ├── pos/                  # @jilmart/pos — all the screens (Vite + React 19 + TypeScript + Zustand), served at /app
+│   │   └── src/              # api/ (client, types), store/ (cart, session, ui), checkout/ (till screen, dialogs, actions),
+│   │                         # backoffice/ (inventory, promotions, purchasing, customers, insights, reports, owner, settings),
+│   │                         # screens/ (login, customer display), router.ts, lib/ (totals, receipt, QR), *.test.ts(x)
 │   ├── desktop/              # @jilmart/desktop — Windows app (Electron 45): runs the server, wizard, silent
 │   │   ├── src/              #   printing, USB devices, auto-update. main.ts, preload.ts, updates.ts, setup.html
 │   │   ├── scripts/build.mjs #   bundles everything into build/, makes the installer in release/
 │   │   └── tests/            #   Playwright tests that drive the real app
-│   └── server/               # @jilmart/server — API, database, current POS screens
+│   └── server/               # @jilmart/server — API, database, backups, SMS, printing
 │       ├── src/
 │       │   ├── index.ts      # Starts the shop server
 │       │   ├── app.ts        # Builds the web app (used by the server, tests, desktop app)
@@ -351,7 +353,7 @@ JilMart_POS_Systerm/
 │       │   ├── db/index.ts   # SQLite connection, versioned migrations, seed data
 │       │   ├── lib/          # auth, audit, events, stock (TypeScript); insights, notify, ai… (JS, moving to TS)
 │       │   └── routes/       # REST API (JS, moving to TS)
-│       ├── public/           # Current POS screens (HTML/CSS/JS) — being rebuilt in React
+│       ├── public/           # Icons, app manifest, offline helper (sw.js)
 │       ├── scripts/          # backup.ts, make-icons.js
 │       └── tests/            # Vitest: unit + full API tests (each file runs its own server + fresh DB)
 │
@@ -360,7 +362,7 @@ JilMart_POS_Systerm/
 │       ├── pricing.js/.d.ts  # The one pricing engine (promotions, discounts, scale labels)
 │       └── lankaqr.js/.d.ts  # LankaQR static → dynamic QR
 │
-├── e2e/                      # Playwright browser tests (checkout.spec.ts, till.spec.ts)
+├── e2e/                      # Playwright browser tests (checkout, till, backoffice)
 ├── playwright.config.ts
 └── .github/workflows/
     ├── ci.yml                # Type check + all tests + browser + desktop app tests on every push (Windows)
@@ -374,7 +376,7 @@ JilMart_POS_Systerm/
 | `npm run dev` | Start the server and restart on every code change (**uses the live database** — back it up before changing `db/index.ts`) |
 | `npm run dev:pos` | Work on the React screens with instant reload at `http://localhost:5173/app/` (needs `npm run dev` running) |
 | `npm test` | Unit + API tests for server and React app (~15 s); never touches the live database |
-| `npm run test:e2e` | Browser tests: real server + new checkout in Chrome, on a throw-away database |
+| `npm run test:e2e` | Browser tests: real server + the app in Chrome, on a throw-away database |
 | `npm run typecheck` | TypeScript type check (all workspaces) |
 | `npm run build` | Build the React app (`apps/pos/dist`) and compile the server (`apps/server/dist`) |
 | `npm run backup` | Back up the live database now |
@@ -542,7 +544,7 @@ Receipts are laid out for **ESC/POS** thermal printers: set **Settings → Recei
 | Database | SQLite via `better-sqlite3` (WAL mode), versioned migrations |
 | Shared code | `@jilmart/shared` workspace package (pricing engine, LankaQR) |
 | Tests | **Vitest** + Testing Library (unit, API, screen), **Playwright** (real browser), GitHub Actions CI on Windows |
-| Frontend | **React 19** + Vite + Zustand for the new checkout (`apps/pos`); HTML/JS for screens not moved yet |
+| Frontend | **React 19** + Vite + Zustand — every screen (`apps/pos`) |
 | Desktop | **Electron** installer (planned) |
 | Charts | Chart.js 4 (reports), inline SVG (owner view) |
 | Auth | PIN login → server session token, scrypt-hashed PINs, role checks |

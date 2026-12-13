@@ -7,6 +7,7 @@ import { money, timeText, todayCode } from '../lib/format';
 import { syncOutbox, useOutbox } from '../lib/offline';
 import { tillConfig } from '../lib/printer';
 import { cartTotals } from '../lib/totals';
+import { linkProps } from '../router';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
 import { toast, useUi } from '../store/ui';
@@ -154,13 +155,13 @@ export function Checkout() {
             onClick={() => void syncOutbox()} title={outbox.failed ? `${outbox.failed} offline sale(s) were refused by the server — see Settings → Audit Log` : 'Connection to the server (click to upload waiting sales)'}>
             {netText}{outbox.failed ? ` · ⚠ ${outbox.failed}` : ''}
           </button>
-          {warnings && <a className="pill pill-warn" href="/inventory?filter=lowstock" title="Open Inventory">⚠ {warnings}</a>}
+          {warnings && <a className="pill pill-warn" {...linkProps('/app/inventory?filter=lowstock')} title="Open Inventory">⚠ {warnings}</a>}
           {shift && <span className="pill pill-ok">Shift #{shift.id} · {timeText(shift.opened_at)}</span>}
           <span className="receipt-no">RCP-{todayCode()}-…</span>
           <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'returns' })}>↩ Returns <kbd>F8</kbd></button>
           {shift && <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'close-shift' })}>🔒 Close shift</button>}
           {isSupervisor && <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'till' })}>⚙ Till</button>}
-          <a className="btn btn-secondary btn-sm" href="/inventory" title="Inventory, reports, settings…">Back office ↗</a>
+          <a className="btn btn-secondary btn-sm" {...linkProps('inventory')} title="Inventory, reports, settings…">Back office ↗</a>
           <span className="clock">{clock}</span>
           <button className="user-chip" onClick={() => { if (window.confirm('Log out?')) void logout(); }} title="Log out">
             <span className="avatar">{user?.name[0]?.toUpperCase()}</span>

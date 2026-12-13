@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { POS_APP_DIR, PUBLIC_DIR, vendorFile } from './paths';
+import { POS_APP_DIR, PUBLIC_DIR } from './paths';
 import { requireAuth } from './lib/auth';
 
 // Builds the web app without starting it, so the shop server (index.ts), the
@@ -19,12 +19,8 @@ export function createApp() {
     next();
   });
 
-  // Shared code the browser pages load (same files the server uses)
-  app.get('/js/pricing.js', (req, res) => res.sendFile(vendorFile('pricing')));
-  app.get('/js/lankaqr.js', (req, res) => res.sendFile(vendorFile('lankaqr')));
-  // QR code generator for receipts and LankaQR (served locally so it works offline)
-  app.get('/vendor/qrcode.js', (req, res) => res.sendFile(vendorFile('qrcode')));
-  // index: false — "/" is the new checkout, not the old public/index.html
+  // Icons, app manifest and the offline helper (sw.js). Everything else on
+  // screen is the React app under /app.
   app.use(express.static(PUBLIC_DIR, { index: false }));
 
   // Public: login screen, health check, live events (own token check), till launcher
@@ -48,7 +44,7 @@ export function createApp() {
   app.use('/api/owner',        require('./routes/owner'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
-  // New React checkout. Its files have hashed names, so they can be cached for
+  // The React app (checkout, back office, owner view, customer display). Its files have hashed names, so they can be cached for
   // a long time; index.html is never cached so updates show up at once.
   app.use('/app', express.static(POS_APP_DIR, { index: false, maxAge: '30d', immutable: true }));
   app.get(['/app', '/app/*'], (req, res) => {
@@ -61,13 +57,13 @@ export function createApp() {
     res.sendFile(index);
   });
 
-  // Back-office pages (still the HTML/JS versions)
-  const page = (name: string) => path.join(PUBLIC_DIR, name + '.html');
+  // Old addresses (bookmarks, the till launcher) open the same screen in the app
   for (const name of ['inventory', 'reports', 'settings', 'display', 'customers', 'promotions', 'purchasing', 'insights', 'owner']) {
-    app.get('/' + name, (req, res) => res.sendFile(page(name)));
+    app.get('/' + name, (req, res) => {
+      const q = req.originalUrl.indexOf('?');
+      res.redirect(302, `/app/${name}${q >= 0 ? req.originalUrl.slice(q) : ''}`);
+    });
   }
-  // The previous checkout, kept for a while in case it is needed
-  app.get('/classic', (req, res) => res.sendFile(page('index')));
   // Everything else — including "/" and the till launcher — opens the checkout
   app.get('*', (req, res) => res.redirect(302, '/app/'));
 

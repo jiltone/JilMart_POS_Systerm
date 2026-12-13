@@ -115,7 +115,6 @@ function startServer() {
       JILMART_ENV_FILE: path.join(DATA_DIR, 'settings.env'),
       JILMART_PUBLIC_DIR: path.join(WEB_DIR, 'public'),
       POS_APP_DIR: path.join(WEB_DIR, 'pos'),
-      JILMART_VENDOR_DIR: path.join(WEB_DIR, 'vendor'),
       JILMART_INSTANCE: instance,
       JILMART_DESKTOP: app.getVersion(),
     },
@@ -232,7 +231,7 @@ function openWindow(target: string): ReturnType<Parameters<WebContents['setWindo
     return { action: 'deny' };
   }
   const base = { autoHideMenuBar: true, icon: ICON, webPreferences: { preload, contextIsolation: true, sandbox: true } };
-  if (new URL(target).pathname.startsWith('/display')) {
+  if (/^\/(app\/)?display/.test(new URL(target).pathname)) {
     const second = screen.getAllDisplays().find(d => d.id !== screen.getPrimaryDisplay().id);
     if (second && config!.displayOnSecond) {
       const { x, y, width, height } = second.bounds;
@@ -268,7 +267,7 @@ function createTray() {
   };
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open JilMart POS', click: () => show() },
-    { label: 'Back office', click: () => show('/inventory') },
+    { label: 'Back office', click: () => show('/app/inventory') },
     { label: 'Settings…', click: () => openSetup(false) },
     { type: 'separator' },
     { label: 'Other tills connect to:', enabled: false },
