@@ -47,15 +47,19 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
 
   // Takes the box's text as it is when Enter is pressed: a scanner types the
   // code and Enter faster than the screen updates
+  // The box is emptied at once, before the server answers, so the next scan
+  // starts in an empty box (otherwise it was joined to this code, or cleared
+  // half-way and lost).
   const submit = async (code = q) => {
     const mine = ++seq.current;
     clearTimeout(timer.current);
+    setQ(''); setResults([]);
     const r = await lookupCode(code);
-    if (mine !== seq.current) return;
-    if (r.kind === 'added') reset();
-    else if (r.kind === 'weigh') { reset(); onWeigh(r.product); }
-    else if (r.results.length === 1) pick(r.results[0]);
-    else { setResults(r.results); if (!r.results.length) toast('No product found', 'warning'); }
+    if (r.kind === 'added') return;
+    if (r.kind === 'weigh') { onWeigh(r.product); return; }
+    if (mine !== seq.current) return;          // something newer was scanned or typed meanwhile
+    if (r.results.length === 1) pick(r.results[0]);
+    else { setQ(code); setResults(r.results); if (!r.results.length) toast('No product found', 'warning'); }
   };
 
   const typed = (v: string) => {

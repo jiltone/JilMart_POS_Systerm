@@ -33,7 +33,19 @@ export function addProduct(product: Product): Product | null {
 
 // A scanned or typed code: product barcode, pack barcode or scale label.
 // Uses this till's product copy when the server can't be reached.
-export async function lookupCode(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] }> {
+// Scans still waiting for the server. Paying or parking the cart waits for
+// them, so "scan the last item, press Cash" never finds an empty cart.
+const inFlight = new Set<Promise<unknown>>();
+export const scansSettled = () => Promise.allSettled([...inFlight]);
+
+export function lookupCode(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] }> {
+  const p = lookup(code);
+  inFlight.add(p);
+  void p.finally(() => inFlight.delete(p)).catch(() => {});
+  return p;
+}
+
+async function lookup(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] }> {
   const value = code.trim();
   if (!value) return { kind: 'search', results: [] };
   let product: Product | null = null;

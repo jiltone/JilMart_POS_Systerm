@@ -10,7 +10,7 @@ import { cartTotals } from '../lib/totals';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
 import { toast, useUi } from '../store/ui';
-import { addProduct, lookupCode, pay, sendCartToDisplay } from './actions';
+import { addProduct, lookupCode, pay, scansSettled, sendCartToDisplay } from './actions';
 import { CartTable } from './CartTable';
 import { CustomerDialog, OpenShiftDialog, PaymentDialog, ReceiptDialog, RecallDialog, WeighDialog } from './dialogs';
 import { SidePanel, type SearchHandle } from './SidePanel';
@@ -70,7 +70,8 @@ export function Checkout() {
   const busy = dialog.kind !== 'none' || approvalOpen || needShift;
   const close = useCallback(() => { setDialog({ kind: 'none' }); setTimeout(() => searchRef.current?.focus(), 50); }, []);
 
-  const openPay = useCallback((method: PaymentMethod) => {
+  const openPay = useCallback(async (method: PaymentMethod) => {
+    await scansSettled();
     if (!useCart.getState().lines.length) { toast('Cart is empty', 'warning'); return; }
     setDialog({ kind: 'pay', method });
   }, []);
@@ -82,7 +83,8 @@ export function Checkout() {
 
   const newSale = useCallback(() => { useCart.getState().reset(); close(); }, [close]);
 
-  const hold = useCallback(() => {
+  const hold = useCallback(async () => {
+    await scansSettled();
     if (!useCart.getState().lines.length) { toast('Cart is empty', 'warning'); return; }
     const label = window.prompt('Name for this cart (optional), e.g. "lady in blue":');
     if (label === null) return;

@@ -43,7 +43,15 @@ jobs:
           npm run dist -w @jilmart/desktop
           cd apps/desktop && JILMART_APP_EXE="release/win-unpacked/JilMart POS.exe" npx playwright test
 
-      - name: Publish to GitHub Releases
+      # Create the release once, first: electron-builder uploads its files in
+      # parallel, and if it has to create the release itself it can make two
+      - name: Create the release
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "JilMart POS ${GITHUB_REF_NAME#v}" --notes "Download **JilMart-POS-Setup-${GITHUB_REF_NAME#v}.exe** below. Installed copies update themselves."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload the installer and update files
         run: npm run release -w @jilmart/desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -64,7 +64,7 @@ test('a cashier logs in, opens a shift and makes a full sale', async ({ page }) 
   await page.screenshot({ path: 'e2e/screenshots/react-checkout-receipt.png' });
 
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Cart is empty')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cart is empty' })).toBeVisible();   // the empty cart, not a warning
 });
 
 test('a big discount needs a supervisor PIN', async ({ page, request }) => {
@@ -109,10 +109,23 @@ test('hold a cart and bring it back', async ({ page, request }) => {
   await scan(page, '3001001001');
   page.once('dialog', d => d.accept('blue shirt'));
   await page.keyboard.press('F9');
-  await expect(page.getByText('Cart is empty')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cart is empty' })).toBeVisible();   // the empty cart, not a warning
   await page.keyboard.press('F10');
   await page.getByRole('button', { name: 'Recall', exact: true }).click();
   await expect(cartItem(page, 'Highland Milk 1L')).toBeVisible();
+});
+
+test('fast scanning: every scan counts, none are joined together', async ({ page, request }) => {
+  await ensureShift(request, 'Mary', '2222');
+  await uiLogin(page, 'Mary', '2222');
+  await page.getByLabel('Scan or search').click();
+  // Like a USB scanner: the code and Enter in a few milliseconds, back to back
+  for (const code of ['3001001001', '3001001001', '1001001001', '3001001001', '1001001001', '3001001001'])
+    await page.keyboard.type(code + '\n', { delay: 2 });
+  await expect(page.getByLabel('Quantity of Highland Milk 1L')).toHaveValue('4');
+  await expect(page.getByLabel('Quantity of Samba Rice 5kg')).toHaveValue('2');
+  await expect(page.getByLabel('Scan or search')).toHaveValue('');
+  await expect(page.getByText('No product found')).toHaveCount(0);
 });
 
 test('the old screens still work next to the new one', async ({ page, request }) => {
