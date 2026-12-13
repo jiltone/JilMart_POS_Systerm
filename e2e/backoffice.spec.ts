@@ -152,6 +152,18 @@ test('settings: store details, users, audit log', async ({ page }) => {
   await page.getByRole('tab', { name: /Audit log/ }).click();
   await expect(page.getByText('⚙️ Settings changed').first()).toBeVisible();
   await page.screenshot({ path: 'e2e/screenshots/bo-settings.png' });
+
+  // Cloud backup: off by default, and it won't switch on half filled in
+  await page.getByRole('tab', { name: /Backups/ }).click();
+  await expect(page.getByRole('heading', { name: /Cloud backup/ })).toContainText('Off');
+  await page.getByRole('combobox', { name: /^Cloud backup/ }).selectOption('1');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/Fill in every box/)).toBeVisible();
+  await page.getByLabel(/^Backup password/).first().fill('short');
+  await page.getByLabel('Backup password again').fill('short');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/at least 10 characters/)).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/bo-backups.png', fullPage: true });
 });
 
 test('a cashier sees only Inventory, read-only', async ({ page }) => {

@@ -1,6 +1,7 @@
 const fs   = require('fs');
 const path = require('path');
 const db   = require('../db');
+const cloud = require('./cloudBackup');
 
 const { ROOT } = require('../paths');
 const BACKUP_DIR  = path.resolve(process.env.BACKUP_DIR || path.join(ROOT, 'backups'));
@@ -35,16 +36,26 @@ async function runBackup(reason = 'auto') {
   return file;
 }
 
+// Sends the newest local backup to the cloud if it isn't there yet.
+// Failed uploads are simply tried again at the next hourly check.
+function syncCloud(force = false) {
+  if (!cloud.enabled()) return Promise.resolve(null);
+  const latest = listBackups()[0];
+  if (!latest || (!force && cloud.cfg().cloud_last_file === latest.file)) return Promise.resolve(null);
+  return cloud.uploadFile(path.join(BACKUP_DIR, latest.file));
+}
+
 // Backs up on start if the newest backup is a day old, then checks hourly.
 function scheduleBackups() {
-  const check = () => {
+  const check = async () => {
     const latest = listBackups()[0];
-    if (!latest || Date.now() - new Date(latest.created_at).getTime() >= DAY_MS) {
-      runBackup('daily').catch(e => console.error('  ❌ Backup failed:', e.message));
-    }
+    try {
+      if (!latest || Date.now() - new Date(latest.created_at).getTime() >= DAY_MS) await runBackup('daily');
+    } catch (e) { console.error('  ❌ Backup failed:', e.message); }
+    await syncCloud().catch(() => { /* logged and saved as the cloud status */ });
   };
   check();
   setInterval(check, 60 * 60 * 1000).unref();
 }
 
-module.exports = { BACKUP_DIR, listBackups, runBackup, scheduleBackups };
+module.exports = { BACKUP_DIR, listBackups, runBackup, scheduleBackups, syncCloud };

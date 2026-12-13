@@ -14,6 +14,7 @@ interface Summary {
   alerts: {
     cash_variances: { cashier: string; variance: number }[]; urgent_reorders: number; stockouts_7d: { name: string; days_left: number }[];
     expiring_7d: number; voids: { n: number; total: number }; refunds: { n: number; total: number }; low_stock: number; sms_failed: number; dead_stock_value: number;
+    cloud_backup?: { enabled: boolean; stale: boolean; last_ok_at: string | null; last_error: string | null };
   };
   ai: { enabled: boolean; configured: boolean };
   open_shifts: { cashier: string; opened_at: string; sales_count: number; gross_sales: number; expected_cash: number }[];
@@ -56,6 +57,9 @@ export function Owner() {
   const alerts: [string, string, string][] = [];
   if (d) {
     const a = d.alerts;
+    if (a.cloud_backup?.stale) alerts.push(['bad', '☁️', a.cloud_backup.last_ok_at
+      ? `Cloud backup has not worked since ${new Date(a.cloud_backup.last_ok_at).toLocaleDateString('en-GB')}`
+      : 'Cloud backup is on but has not worked yet']);
     a.cash_variances.forEach(v => alerts.push(['bad', '💵', `${v.cashier}'s drawer was ${v.variance < 0 ? 'SHORT' : 'over'} by ${money(Math.abs(v.variance))}`]));
     if (a.urgent_reorders) alerts.push(['bad', '📦', `${a.urgent_reorders} product(s) will run out before the supplier can deliver`]);
     a.stockouts_7d.forEach(s => alerts.push(['warn', '⏳', `${s.name} runs out in about ${s.days_left < 1 ? 'less than a day' : Math.round(s.days_left) + ' days'}`]));

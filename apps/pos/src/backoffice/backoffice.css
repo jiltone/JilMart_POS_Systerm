@@ -277,3 +277,8 @@ body.cd-body { background: #0b1220; overflow: hidden; }
 .cd .qr-amount { font-size: clamp(32px, 5vw, 72px); font-weight: 800; color: var(--cd-accent); }
 .cd .qr-note { color: var(--cd-muted); font-size: 18px; }
 @media (max-width: 700px) { .cd-cart { flex-direction: column; } .cd-items { padding: 16px; } .cd-summary { padding: 20px 16px; } }
+
+/* Settings → Backups */
+.note.bad { background: var(--danger-light); color: var(--danger); }
+.sub-head { font-size: 14px; margin: 18px 0 8px; }
+.card-head h2 .tag { margin-left: 8px; vertical-align: middle; }

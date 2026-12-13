@@ -143,7 +143,8 @@ router.delete('/quick-keys/:id', requireRole('supervisor'), (req, res) => {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Secrets never leave the server; the page only learns whether one is set
-const SECRET_SETTINGS = ['notify_api_key'];
+const SECRET_SETTINGS = ['notify_api_key', ...require('../lib/cloudBackup').SECRETS];
+const STATUS_SETTINGS = /^cloud_last_/;      // written by the server only
 
 router.get('/settings', (req, res) => {
   const rows = db.prepare('SELECT * FROM settings').all();
@@ -167,7 +168,7 @@ router.put('/settings', requireRole('admin'), (req, res) => {
   const changed = {};
   const upsert = db.transaction(() => {
     for (const [k, v] of Object.entries(req.body)) {
-      if (!/^[a-z_0-9]{1,40}$/.test(k) || k.endsWith('_set')) continue;
+      if (!/^[a-z_0-9]{1,40}$/.test(k) || k.endsWith('_set') || STATUS_SETTINGS.test(k)) continue;
       if (SECRET_SETTINGS.includes(k) && !v) continue;          // blank = keep the saved secret
       if (before[k] !== String(v)) changed[k] = SECRET_SETTINGS.includes(k) ? { changed: true } : { from: before[k], to: String(v) };
       db.prepare('INSERT OR REPLACE INTO settings (key,value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP)')
@@ -178,6 +179,8 @@ router.put('/settings', requireRole('admin'), (req, res) => {
   if (Object.keys(changed).length) {
     audit(req, 'SETTINGS_UPDATE', null, null, changed);
     emit('settings');
+    if (Object.keys(changed).some(k => k.startsWith('cloud_')))       // just switched on: send today's backup now
+      require('../lib/backup').syncCloud(true).catch(() => {});
   }
   res.json({ success: true });
 });

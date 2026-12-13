@@ -17,6 +17,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
     "@jilmart/shared": "*",
+    "aws4fetch": "^1.0.20",
     "better-sqlite3": "^9.6.0",
     "dotenv": "^16.6.1",
     "express": "^4.22.2",

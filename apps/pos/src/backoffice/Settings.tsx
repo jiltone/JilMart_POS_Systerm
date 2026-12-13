@@ -1,7 +1,7 @@
 // Shop settings (admin): store, users, quick keys, receipt, devices, SMS and
 // payments, audit log, backups.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { del, get, post, put } from '../api/client';
+import { del, get, post, put, session } from '../api/client';
 import type { QuickKey, Role, Settings as SettingsMap, Transaction } from '../api/types';
 import { Modal } from '../components/Modal';
 import { dateText, timeText } from '../lib/format';
@@ -34,16 +34,16 @@ export function Settings() {
       <PageHeader title="Settings" />
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[['store', '🏪 Store'], ['cashiers', '👤 Users'], ['quickkeys', '⚡ Quick keys'], ['receipt', '🧾 Receipt'],
         ['devices', '🖨️ Printers & devices'], ['messages', '✉️ Messages & payments'], ['audit', '🕵️ Audit log'], ['backups', '💾 Backups']]} />
-      {!s && ['store', 'receipt', 'devices', 'messages'].includes(tab) ? <p className="muted">Loading…</p> : <>
+      {!s && ['store', 'receipt', 'devices', 'messages', 'backups'].includes(tab) ? <p className="muted">Loading…</p> : <>
         {tab === 'store' && s && <StoreTab s={s} save={save} />}
         {tab === 'receipt' && s && <ReceiptTab s={s} save={save} />}
         {tab === 'devices' && s && <DevicesTab s={s} save={save} />}
         {tab === 'messages' && s && <MessagesTab s={s} save={save} />}
+        {tab === 'backups' && s && <BackupsTab s={s} save={save} />}
       </>}
       {tab === 'cashiers' && <UsersTab />}
       {tab === 'quickkeys' && <QuickKeysTab />}
       {tab === 'audit' && <AuditTab />}
-      {tab === 'backups' && <BackupsTab />}
     </>
   );
 }
@@ -393,7 +393,7 @@ const AUDIT: Record<string, string> = {
   LOGIN: '🔓 Login', LOGIN_FAILED: '⚠️ Wrong PIN', LOGOUT: '🔒 Logout', SHIFT_OPEN: '🟢 Shift opened', SHIFT_CLOSE: '🔴 Shift closed',
   SALE_VOIDED: '⛔ Sale voided', REFUND: '↩ Refund', DISCOUNT_APPROVED: '🏷️ Discount approved', PRODUCT_CREATE: '📦 Product added',
   PRODUCT_UPDATE: '✏️ Product changed', PRODUCT_DELETE: '🗑️ Product removed', STOCK_ADJUST: '📊 Stock adjusted', CASHIER_CREATE: '👤 User added',
-  CASHIER_UPDATE: '👤 User changed', SETTINGS_UPDATE: '⚙️ Settings changed', QUICK_KEYS_UPDATE: '⚡ Quick keys changed', BACKUP: '💾 Backup',
+  CASHIER_UPDATE: '👤 User changed', SETTINGS_UPDATE: '⚙️ Settings changed', QUICK_KEYS_UPDATE: '⚡ Quick keys changed', BACKUP: '💾 Backup', CLOUD_DOWNLOAD: '☁️ Cloud backup downloaded',
   AI_BRIEFING: '✨ AI briefing', BATCH_WRITE_OFF: '🗑️ Batch written off', CUSTOMER_CREATE: '👥 Customer added', CUSTOMER_UPDATE: '👥 Customer changed',
   DRAWER_OPEN: '💵 Drawer opened (no sale)', OFFLINE_SALE_SYNCED: '📴 Offline sale uploaded', PACK_CREATE: '📦 Pack barcode added',
   PACK_DELETE: '📦 Pack barcode removed', POINTS_ADJUST: '⭐ Points changed', PO_CANCELLED: '🚚 Order cancelled', PO_CREATE: '🚚 Order created',
@@ -415,23 +415,139 @@ function AuditTab() {
   </>;
 }
 
-function BackupsTab() {
+interface CloudState {
+  enabled: boolean; configured: boolean; stale: boolean;
+  last_ok_at: string | null; last_file: string | null; last_size: number | null;
+  last_error: string | null; last_fail_at: string | null;
+  files: { file: string; size: number; created_at: string }[]; list_error: string | null;
+}
+const kb = (n: number) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const when = (iso: string) => `${dateText(iso)} ${timeText(iso)}`;
+
+function BackupsTab({ s, save }: { s: SettingsMap; save: Save }) {
   const [data, setData] = useState<{ dir: string; backups: { file: string; created_at: string; size: number }[] } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(() => get('/api/admin/backups').then(setData).catch(e => toast(errText(e), 'error')), []);
-  useEffect(() => { void load(); }, [load]);
+  const [cloud, setCloud] = useState<CloudState | null>(null);
+  const [busy, setBusy] = useState('');
+  const load = useCallback(() => {
+    get('/api/admin/backups').then(setData).catch(e => toast(errText(e), 'error'));
+    get<CloudState>('/api/admin/cloud').then(setCloud).catch(e => toast(errText(e), 'error'));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
   async function now() {
-    setBusy(true);
-    try { const r = await post<{ file: string }>('/api/admin/backups'); toast('Backup saved: ' + r.file); void load(); }
-    catch (e) { toast(errText(e), 'error'); }
+    setBusy('backup');
+    try {
+      const r = await post<{ file: string; cloud: { ok: boolean; error?: string } | null }>('/api/admin/backups');
+      if (r.cloud && !r.cloud.ok) toast('Saved on this computer, but the cloud upload failed: ' + r.cloud.error, 'error', 8000);
+      else toast(r.cloud ? 'Backup saved here and in the cloud ☁️' : 'Backup saved: ' + r.file);
+      load();
+    } catch (e) { toast(errText(e), 'error'); }
+    setBusy('');
+  }
+
+  return <>
+    <CloudCard s={s} save={save} cloud={cloud} reload={load} />
+    <Card title="On this computer" actions={<button className="btn btn-primary" onClick={() => void now()} disabled={!!busy}>
+      {busy === 'backup' ? 'Backing up…' : '💾 Back up now'}</button>}>
+      <p className="muted small">A backup is made automatically every day and kept for 30 days. Folder: <code>{data?.dir || '…'}</code></p>
+      <DataTable colSpan={3} loading={!data} empty="No backups yet" head={<tr><th>File</th><th>Made</th><th className="num">Size</th></tr>}>
+        {(data?.backups || []).map(b => <tr key={b.file}><td className="mono small">{b.file}</td><td>{when(b.created_at)}</td>
+          <td className="num">{kb(b.size)}</td></tr>)}
+      </DataTable>
+    </Card>
+  </>;
+}
+
+function CloudCard({ s, save, cloud, reload }: { s: SettingsMap; save: Save; cloud: CloudState | null; reload: () => void }) {
+  const { f, bind } = useForm(s, { cloud_enabled: '0', cloud_endpoint: '', cloud_region: '', cloud_bucket: '', cloud_folder: 'jilmart', cloud_access_key: '', cloud_keep_days: '30' });
+  const [secret, setSecret] = useState('');
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const hasSecret = s.cloud_secret_key_set === '1', hasPw = s.cloud_password_set === '1';
+
+  async function saveCloud(): Promise<boolean> {
+    const endpoint = f.cloud_endpoint.trim().replace(/\/+$/, '');
+    if (endpoint && !/^https:\/\//.test(endpoint)) { toast('The endpoint must start with https://', 'warning'); return false; }
+    if (pw || pw2) {
+      if (pw.length < 10) { toast('Use a backup password of at least 10 characters', 'warning'); return false; }
+      if (pw !== pw2) { toast('The two backup passwords are different', 'warning'); return false; }
+      if (hasPw && !confirm('Change the backup password? Backups already in the cloud still need the OLD password to open.')) return false;
+    }
+    if (f.cloud_enabled === '1' && (!endpoint || !f.cloud_bucket.trim() || !f.cloud_access_key.trim() || !(secret || hasSecret) || !(pw || hasPw))) {
+      toast('Fill in every box (endpoint, bucket, both keys and the backup password) before turning it on', 'warning'); return false;
+    }
+    const change: SettingsMap = { ...f, cloud_endpoint: endpoint, cloud_bucket: f.cloud_bucket.trim(), cloud_access_key: f.cloud_access_key.trim(),
+      cloud_region: f.cloud_region.trim(), cloud_folder: f.cloud_folder.trim() || 'jilmart' };
+    if (secret.trim()) change.cloud_secret_key = secret.trim();
+    if (pw) change.cloud_password = pw;
+    const ok = await save(change, 'Cloud backup settings saved');
+    if (ok) { setSecret(''); setPw(''); setPw2(''); setTimeout(reload, 1500); }
+    return ok;
+  }
+  async function test() {
+    setBusy(true); setMsg('Testing… (writes, reads and deletes a small test file)');
+    try {
+      if (await saveCloud()) { await post('/api/admin/cloud/test'); setMsg('✅ Connected. Backups can be saved and read back.'); }
+      else setMsg('');
+    } catch (e) { setMsg('❌ ' + errText(e)); }
     setBusy(false);
   }
-  return <>
-    <div className="filters"><span className="muted grow">A backup is made automatically every day and kept for 30 days. Folder: <code>{data?.dir || '…'}</code></span>
-      <button className="btn btn-primary" onClick={() => void now()} disabled={busy}>💾 Back up now</button></div>
-    <DataTable colSpan={3} loading={!data} empty="No backups yet" head={<tr><th>File</th><th>Made</th><th className="num">Size</th></tr>}>
-      {(data?.backups || []).map(b => <tr key={b.file}><td className="mono small">{b.file}</td><td>{dateText(b.created_at)} {timeText(b.created_at)}</td>
-        <td className="num">{(b.size / 1024).toFixed(0)} KB</td></tr>)}
-    </DataTable>
-  </>;
+  async function download(file: string) {
+    try {
+      const r = await fetch('/api/admin/cloud/download?file=' + encodeURIComponent(file), { headers: { Authorization: 'Bearer ' + session.token() } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Download failed');
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: file.replace(/\.jmb$/, '') });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) { toast(errText(e), 'error', 6000); }
+  }
+
+  const st = cloud;
+  const pill = !st ? null
+    : !st.enabled ? <Pill tone="grey">Off</Pill>
+    : st.stale ? <Pill tone="red">⚠️ Not working</Pill>
+    : <Pill tone="green">✅ Working</Pill>;
+
+  return <Card title={<>☁️ Cloud backup {pill}</>}>
+    {st?.enabled && <p className={st.stale ? 'note bad' : 'muted small'}>
+      {st.last_ok_at ? <>Last cloud backup: <b>{when(st.last_ok_at)}</b>{st.last_size ? ` (${kb(st.last_size)})` : ''}. </> : 'No cloud backup yet. '}
+      {st.last_error && st.last_fail_at && (!st.last_ok_at || st.last_fail_at > st.last_ok_at) && <>Last try failed: {st.last_error}</>}
+    </p>}
+    <p className="muted small">Every daily backup is also locked with your backup password and sent to cloud storage, so a fire, theft or broken disk can't lose the shop's data.
+      Works with Cloudflare R2, Backblaze B2, AWS S3 or Wasabi (Cloudflare R2 and Backblaze B2 are free up to 10 GB).</p>
+    <div className="grid-2">
+      <Field label="Cloud backup"><select {...bind('cloud_enabled')}><option value="0">Off</option><option value="1">On: upload every backup</option></select></Field>
+      <Field label="Keep cloud backups for (days)" hint="At least the newest 7 are always kept."><input type="number" min="7" {...bind('cloud_keep_days')} /></Field>
+      <Field label="Endpoint (S3 address)" wide hint={<>R2: https://&lt;account-id&gt;.r2.cloudflarestorage.com · B2: https://s3.&lt;region&gt;.backblazeb2.com</>}>
+        <input {...bind('cloud_endpoint')} placeholder="https://…" /></Field>
+      <Field label="Bucket name"><input {...bind('cloud_bucket')} /></Field>
+      <Field label="Folder in the bucket" hint="Use a different folder for each shop."><input {...bind('cloud_folder')} /></Field>
+      <Field label="Access key ID"><input {...bind('cloud_access_key')} autoComplete="off" /></Field>
+      <Field label="Secret access key"><input type="password" value={secret} onChange={e => setSecret(e.target.value)} autoComplete="new-password"
+        placeholder={hasSecret ? '•••••••• saved (leave blank to keep)' : ''} /></Field>
+      <Field label="Region" hint="Leave blank: worked out from the endpoint (R2 uses auto)."><input {...bind('cloud_region')} placeholder="auto" /></Field>
+      <span />
+      <Field label="Backup password" hint="Locks every backup. Write it down and keep it somewhere safe outside the shop: without it the backups can't be opened, by anyone.">
+        <input type="password" value={pw} onChange={e => setPw(e.target.value)} autoComplete="new-password" placeholder={hasPw ? '•••••••• saved (leave blank to keep)' : 'At least 10 characters'} /></Field>
+      <Field label="Backup password again"><input type="password" value={pw2} onChange={e => setPw2(e.target.value)} autoComplete="new-password" /></Field>
+    </div>
+    <div className="row-inputs">
+      {msg && <span className="grow small">{msg}</span>}
+      <button className="btn btn-secondary" onClick={() => void test()} disabled={busy}>🔌 Save & test connection</button>
+      <button className="btn btn-primary" onClick={() => void saveCloud()} disabled={busy}>Save</button>
+    </div>
+    {st?.configured && <>
+      <h3 className="sub-head">Backups in the cloud</h3>
+      {st.list_error ? <p className="note bad">Couldn't read the cloud list: {st.list_error}</p>
+        : <DataTable colSpan={4} empty="Nothing in the cloud yet" head={<tr><th>File</th><th>Uploaded</th><th className="num">Size</th><th /></tr>}>
+          {st.files.map(b => <tr key={b.file}><td className="mono small">{b.file}</td><td>{b.created_at ? when(b.created_at) : '—'}</td><td className="num">{kb(b.size)}</td>
+            <td className="num"><button className="btn btn-secondary btn-sm" onClick={() => void download(b.file)} aria-label={'Download ' + b.file}>⬇ Download</button></td></tr>)}
+        </DataTable>}
+      <p className="muted small">To restore: download a backup (it is unlocked for you), then in the JilMart POS app press Ctrl+Shift+S →
+        Main computer → Use existing data… and pick the downloaded file.</p>
+    </>}
+  </Card>;
 }

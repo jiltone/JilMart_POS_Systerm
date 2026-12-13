@@ -57,6 +57,17 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 ### 💾 Backups
 - Automatic **daily backup** while the shop is open (kept 30 days), plus **Back up now** in Settings
 - Set `BACKUP_DIR` to a second drive or a Google Drive folder so a disk failure can't lose your data
+- **☁️ Cloud backup** (Settings → Backups): every backup is compressed, locked with your own backup password (AES-256) and uploaded to S3-compatible storage — Cloudflare R2, Backblaze B2 (both free up to 10 GB), AWS S3 or Wasabi. The storage company only sees scrambled data.
+  - Uploads right after each daily backup and after **Back up now**; a failed upload is retried every hour
+  - Keeps cloud copies for 30 days (changeable), never fewer than the newest 7
+  - **Warning** in the Owner view, and a daily SMS to the owner, if no cloud backup has worked for 2 days
+  - **Restore**: Settings → Backups → ⬇ Download (unlocked for you) → in the app press Ctrl+Shift+S → Main computer → *Use existing data…* → pick the file
+  - ⚠️ Write the backup password down and keep it outside the shop. Without it the cloud backups cannot be opened by anyone.
+
+#### Setting up Cloudflare R2 (free)
+1. Sign up at cloudflare.com → **R2** → **Create bucket** (e.g. `jilmart-backups`).
+2. **R2 → Manage API tokens → Create API token**: permission *Object Read & Write*, only this bucket. Copy the *Access Key ID*, *Secret Access Key* and the *S3 endpoint* (`https://<account-id>.r2.cloudflarestorage.com`).
+3. In JilMart: Settings → Backups → fill them in, choose a backup password, **Save & test connection**, then turn Cloud backup **On**.
 
 ### 🌐 Multi-Till & Offline
 - **Live sync** — stock, products, quick keys and settings update on every till instantly; the Reports dashboard updates live as sales happen
@@ -504,7 +515,10 @@ the forecast.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/admin/audit?date=` | Audit log |
-| `GET` / `POST` | `/api/admin/backups` | List backups / back up now |
+| `GET` / `POST` | `/api/admin/backups` | List backups / back up now (also uploads to the cloud when it is on) |
+| `GET` | `/api/admin/cloud` | Cloud backup status and the list of cloud backups |
+| `POST` | `/api/admin/cloud/test` | Write, read back and delete a small test file |
+| `GET` | `/api/admin/cloud/download?file=` | Download one cloud backup, unlocked, as a `.db` file |
 
 ### Reports
 | Method | Endpoint | Description |
