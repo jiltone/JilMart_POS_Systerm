@@ -107,6 +107,7 @@ test('hold a cart and bring it back', async ({ page, request }) => {
   await ensureShift(request, 'Mary', '2222');
   await uiLogin(page, 'Mary', '2222');
   await scan(page, '3001001001');
+  await expect(cartItem(page, 'Highland Milk 1L')).toBeVisible();     // in the cart before parking it
   page.once('dialog', d => d.accept('blue shirt'));
   await page.keyboard.press('F9');
   await expect(page.getByRole('heading', { name: 'Cart is empty' })).toBeVisible();   // the empty cart, not a warning

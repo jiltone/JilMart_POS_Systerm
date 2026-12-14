@@ -34,8 +34,9 @@ test('a regular buys on account, then pays part of it off', async ({ page }) => 
   await expect(page.locator('.customer-credit')).toContainText('Owes LKR 300.00');
 
   await scan(page, barcode);
+  // Wait for the item to reach the cart (slow CI machines)
+  await expect.poll(async () => toNum(await totalDue(page).locator('.total-amount').innerText())).toBeGreaterThan(0);
   const total = toNum(await totalDue(page).locator('.total-amount').innerText());
-  expect(total).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: /On account · Sunil/ }).click();
   await expect(page.locator('.credit-box')).toContainText(`LKR ${money(300 + total)}`);
