@@ -1,5 +1,5 @@
 // Suppliers and purchase orders: draft → ordered → received (stock goes up).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post, put } from '../api/client';
 import { Modal } from '../components/Modal';
 import { dateText, money, qtyText, timeText } from '../lib/format';
@@ -7,10 +7,11 @@ import { usePos } from '../store/pos';
 import { toast } from '../store/ui';
 import { DataTable, PageHeader, Pill, Tabs, errText, esc, printPage, type PillTone } from './common';
 import type { InvProduct } from './Inventory';
+import { SupplierReturns } from './SupplierReturns';
 
 export interface Supplier {
   id: number; name: string; contact: string; phone: string; email: string; address: string; notes: string;
-  lead_time_days: number | null; is_active: number; product_count: number;
+  lead_time_days: number | null; is_active: number; product_count: number; credit_due?: number;
 }
 type Status = 'DRAFT' | 'ORDERED' | 'PARTIAL' | 'RECEIVED' | 'CANCELLED';
 interface OrderRow { id: number; po_number: string; supplier_name: string; created_at: string; item_count: number; total: number; status: Status }
@@ -31,7 +32,7 @@ const StatusPill = ({ s }: { s: Status }) => <Pill tone={STATUS[s][1]}>{STATUS[s
 const when = (d?: string) => (d ? `${dateText(d)} ${timeText(d)}` : '');
 
 export function Purchasing() {
-  const [tab, setTab] = useState<'orders' | 'suppliers'>('orders');
+  const [tab, setTab] = useState<'orders' | 'returns' | 'suppliers'>('orders');
   const [suppliers, setSuppliers] = useState<Supplier[] | null>(null);
   const [products, setProducts] = useState<InvProduct[]>([]);
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
@@ -53,7 +54,9 @@ export function Purchasing() {
   return (
     <>
       <PageHeader title="Purchasing" sub="Order from suppliers and receive the goods into stock." />
-      <Tabs<'orders' | 'suppliers'> tabs={[['orders', '📋 Purchase orders'], ['suppliers', '🏭 Suppliers']]} value={tab} onChange={setTab} />
+      <Tabs<'orders' | 'returns' | 'suppliers'> tabs={[['orders', '📋 Purchase orders'], ['returns', '↩ Returns to suppliers'], ['suppliers', '🏭 Suppliers']]} value={tab} onChange={setTab} />
+      {tab === 'returns' && <SupplierReturns suppliers={suppliers || []} products={products}
+        onChanged={() => { void loadSuppliers(); get<InvProduct[]>('/api/products').then(setProducts).catch(() => {}); }} />}
 
       {tab === 'orders' && <>
         <div className="filters">
@@ -79,12 +82,13 @@ export function Purchasing() {
 
       {tab === 'suppliers' && <>
         <div className="filters"><span className="grow" /><button className="btn btn-primary" onClick={() => setSupForm('new')}>+ Add supplier</button></div>
-        <DataTable colSpan={7} loading={!suppliers} empty='No suppliers yet. Click "+ Add supplier".' head={
-          <tr><th>Supplier</th><th>Contact</th><th>Phone</th><th>Email</th><th className="num">Products</th><th>Status</th><th /></tr>}>
+        <DataTable colSpan={8} loading={!suppliers} empty='No suppliers yet. Click "+ Add supplier".' head={
+          <tr><th>Supplier</th><th>Contact</th><th>Phone</th><th>Email</th><th className="num">Products</th><th className="num">Owes us</th><th>Status</th><th /></tr>}>
           {(suppliers || []).map(s => (
             <tr key={s.id} className={s.is_active ? '' : 'faded'}>
               <td className="strong">{s.name}</td><td>{s.contact}</td><td>{s.phone}</td><td>{s.email}</td>
               <td className="num">{s.product_count} <small className="muted">· {s.lead_time_days ?? 3}d delivery</small></td>
+              <td className="num">{s.credit_due ? <Pill tone="amber" title="Returned goods not yet credited">{money(s.credit_due)}</Pill> : <span className="muted">—</span>}</td>
               <td>{s.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>}</td>
               <td className="row-actions"><button className="btn btn-secondary btn-xs" aria-label={`Edit ${s.name}`} onClick={() => setSupForm(s)}>✏️</button></td>
             </tr>
@@ -193,6 +197,8 @@ function PoView({ id, onClose, onChanged, onEdit }: { id: number; onClose(): voi
   const [rcv, setRcv] = useState<Rcv[]>([]);
   const settings = usePos(s => s.settings);
 
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const load = useCallback(async () => {
     try {
       const p = await get<Po>(`/api/purchasing/orders/${id}`);
@@ -201,8 +207,8 @@ function PoView({ id, onClose, onChanged, onEdit }: { id: number; onClose(): voi
         const left = Math.max(0, i.qty_ordered - i.qty_received);
         return { qty: left ? qtyText(left, !!i.is_weighed) : '0', batch: '', expiry: '', cost: String(i.unit_cost) };
       }));
-    } catch (e) { toast(errText(e), 'error'); onClose(); }
-  }, [id, onClose]);
+    } catch (e) { toast(errText(e), 'error'); closeRef.current(); }
+  }, [id]);   // not onClose: the list behind refreshing must not wipe typed quantities
   useEffect(() => { void load(); }, [load]);
 
   if (!po) return null;

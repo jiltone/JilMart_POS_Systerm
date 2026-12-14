@@ -84,6 +84,7 @@ export const useCart = create<CartState>((set, get) => ({
       units_per: pack ? pack.qty : 1,
       item_discount: 0,
       stock: product.stock_quantity,
+      tiers: pack ? null : product.price_tiers ?? null,
     };
     set({ lines: [...lines, line] });
     return { ok: true, line, merged: false };

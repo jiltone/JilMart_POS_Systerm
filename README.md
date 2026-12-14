@@ -118,6 +118,34 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 - **Statement** for any dates (A4, ready to print), **SMS reminder** of the balance, **overdue** after the customer's "pay within" days
 - Customers → **Owe money** tab and totals; the Owner view warns about overdue accounts
 
+### 📦 Wholesale Prices
+- Up to 5 **quantity prices** per product (Products → ✏️ → *Wholesale prices*), e.g. 12+ at LKR 90 instead of 100
+- The till switches to the cheaper price as soon as the quantity is reached and marks the line **📦 Wholesale price**;
+  the receipt shows the normal price next to it. Works offline too (same price engine on the till and the server)
+- Promotions are worked out on top of the wholesale price; refunds give back what was actually paid
+
+### 🏷 Shelf Price Labels
+- Products → **🏷 Shelf labels**: print labels for products whose **price changed since** a date, a whole
+  **category**, or products you **choose**
+- Each label has the name, a big price, the unit, any wholesale prices and the barcode
+- A4 sheets of 24 (3 × 8), 10 (2 × 5) or 40 (4 × 10) labels; the default size is in Settings → Store
+
+### 🎁 Gift Vouchers
+- Sell at the till (**🎁 Voucher**) for cash, card or mobile, or **give one free** (needs a supervisor, logged)
+- Each voucher has a 13-digit code starting **29** and prints with its **barcode**; valid for 365 days by default (Settings → Store)
+- **Scan the voucher** at the till to pay all or part of a bill; whatever is left stays on the voucher for next time
+- Voucher sales are **not counted as sales** (the money is owed to the holder until spent); cash for vouchers is
+  counted in the drawer, and the Z-report shows vouchers sold and spent
+- Promotions → **🎁 Gift vouchers**: what is still to be spent, each voucher's history, reprint, cancel (lost / stolen)
+- Paying with a voucher needs the server (not while offline); voiding the sale puts the money back on the voucher
+
+### ↩ Returns to Suppliers
+- Purchasing → **Returns to suppliers** → *New return*: choose the supplier, the products, the batch (or oldest first),
+  quantity, cost and reason (damaged, expired, wrong item…)
+- Saving takes the goods **off stock straight away** and the supplier then **owes you** the value at cost
+  (shown in the Suppliers list); print a **goods return note** for the supplier to sign
+- When the credit note, refund or replacement comes, **Mark settled** with its number
+
 ### 🚚 Suppliers, Purchase Orders, Batches & Expiry
 - **Suppliers** and **purchase orders**: draft → ordered → (part) received; one click adds a supplier's low-stock items
 - **Receiving** adds stock, updates the cost price, and records each **batch with its expiry date**
@@ -162,7 +190,8 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 | 💵 **Cash** | Quick-amount presets, automatic change calculation |
 | 💳 **Card** | Approval/reference code entry |
 | 📱 **Mobile Pay** | Reference number tracking |
-| ⚡ **Split** | Combine any mix of Cash + Card + Mobile + On account |
+| ⚡ **Split** | Combine any mix of Cash + Card + Mobile + On account + Gift voucher |
+| 🎁 **Gift voucher** | Scan the voucher; pays all or part of the bill (inside Split) |
 | 📒 **On account** | Customer pays later; added to their credit account |
 
 ### 📦 Inventory Management
@@ -506,13 +535,19 @@ discount is flagged in the audit log.
 | `POST` | `/api/customers/:id/payments` | Customer pays off their account (`amount`, `method`) |
 | `POST` | `/api/customers/:id/credit-adjust` | Opening balance or correction (supervisor) |
 | `POST` | `/api/customers/:id/remind` | SMS reminder of the balance (supervisor) |
-| `GET/POST/PUT` | `/api/purchasing/suppliers` | Suppliers |
+| `GET/POST/PUT` | `/api/purchasing/suppliers` | Suppliers (with `credit_due` from returns) |
+| `GET/POST` | `/api/purchasing/returns` · `GET /api/purchasing/returns/:id` | Returns to suppliers (stock goes down) |
+| `POST` | `/api/purchasing/returns/:id/credited` | The supplier settled the return (`credit_note`) |
+| `POST` | `/api/vouchers` | Sell or give a gift voucher (`amount`, `method` CASH/CARD/MOBILE/FREE) |
+| `GET` | `/api/vouchers/check/:code` | Balance and whether it can be used |
+| `GET` | `/api/vouchers?q=` · `/api/vouchers/:id/history` · `POST /api/vouchers/:id/cancel` | Voucher list, history, cancel (supervisor) |
 | `GET` | `/api/purchasing/suggest?supplier_id=` | Low-stock reorder suggestions |
 | `GET/POST/PUT` | `/api/purchasing/orders` | Purchase orders |
 | `POST` | `/api/purchasing/orders/:id/send` · `/receive` · `/cancel` | Order workflow |
 
 New sale fields: items take `pack_id` and decimal `quantity` for weighed products; the sale takes `customer_id`
-and `points_redeem`. The response includes `promo_savings`, `points_earned` and per-line `promo_name`.
+and `points_redeem`; a Split sale can take `voucher_code` + `voucher_amount`. Products take `price_tiers`
+(`[{min_qty, price}]`, wholesale prices). The response includes `promo_savings`, `points_earned` and per-line `promo_name`.
 
 ### Phase 4
 | Method | Endpoint | Description |

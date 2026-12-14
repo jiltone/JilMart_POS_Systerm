@@ -4,6 +4,7 @@ import { ApiError, get, post } from '../api/client';
 import type { PaymentExtra, PaymentMethod, Product, Transaction } from '../api/types';
 import { nextOfflineReceipt, offlineLookup, offlineProduct, offlineSearch, queueSale, takeLocalStock } from '../lib/offline';
 import { browserPrint, directPrinting, openDrawer, printDirect, tillConfig, type PrintOptions } from '../lib/printer';
+import { barcodeSvg, isEan13 } from '../lib/barcode';
 import { qrSvg } from '../lib/qr';
 import { receiptText, receiptUrl } from '../lib/receipt';
 import { Pricing } from '../lib/shared';
@@ -38,14 +39,15 @@ export function addProduct(product: Product): Product | null {
 const inFlight = new Set<Promise<unknown>>();
 export const scansSettled = () => Promise.allSettled([...inFlight]);
 
-export function lookupCode(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] }> {
+type Lookup = { kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] } | { kind: 'voucher'; code: string };
+export function lookupCode(code: string): Promise<Lookup> {
   const p = lookup(code);
   inFlight.add(p);
   void p.finally(() => inFlight.delete(p)).catch(() => {});
   return p;
 }
 
-async function lookup(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'; product: Product } | { kind: 'search'; results: Product[] }> {
+async function lookup(code: string): Promise<Lookup> {
   const value = code.trim();
   if (!value) return { kind: 'search', results: [] };
   let product: Product | null = null;
@@ -58,6 +60,8 @@ async function lookup(code: string): Promise<{ kind: 'added' } | { kind: 'weigh'
     const needs = addProduct(product);
     return needs ? { kind: 'weigh', product: needs } : { kind: 'added' };
   }
+  // A gift voucher barcode: pay with it
+  if (isEan13(value) && value.startsWith('29')) return { kind: 'voucher', code: value };
   return { kind: 'search', results: await search(value) };
 }
 
@@ -119,6 +123,7 @@ export async function pay(method: PaymentMethod, extra: PaymentExtra = {}): Prom
 export function offlineSale(method: PaymentMethod, extra: PaymentExtra): Transaction {
   const cart = useCart.getState(), pos = usePos.getState(), st = pos.settings;
   if (st.require_shift !== '0' && !pos.shift) throw new Error('Open your shift before selling');
+  if ((extra.voucher_amount ?? 0) > 0) throw new Error('Gift vouchers need the server — take another payment while offline');
   if (method === 'CREDIT' || (extra.credit_amount ?? 0) > 0)
     throw new Error('Selling on account needs the server — take another payment while offline');
   const t = currentTotals();
@@ -200,7 +205,10 @@ export async function printText(text: string, opts: PrintOptions = {}, forceBrow
     catch (e) { toast('Printer: ' + (e as Error).message, 'error', 6000); }
     return;
   }
-  try { await browserPrint(`<pre>${escape(text)}</pre>${opts.qr ? `<div class="print-qr">${qrSvg(opts.qr, 3)}</div>` : ''}`); }
+  try {
+    await browserPrint(`<pre>${escape(text)}</pre>${opts.barcode ? `<div class="print-qr">${barcodeSvg(opts.barcode, { height: 36 })}</div>` : ''}`
+      + `${opts.qr ? `<div class="print-qr">${qrSvg(opts.qr, 3)}</div>` : ''}`);
+  }
   catch (e) { toast('Printer: ' + (e as Error).message, 'error', 6000); }
 }
 

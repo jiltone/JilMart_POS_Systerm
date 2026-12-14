@@ -496,6 +496,73 @@ const migrations: Array<() => void> = [
       CREATE INDEX IF NOT EXISTS idx_credit_ledger_shift    ON credit_ledger(shift_id);
     `);
   },
+
+  // v6 — Wholesale prices, shelf labels, returns to suppliers, gift vouchers
+  () => {
+    db.exec(`
+      ALTER TABLE products ADD COLUMN price_tiers      TEXT;       -- JSON [{min_qty, price}]
+      ALTER TABLE products ADD COLUMN price_changed_at TIMESTAMP;  -- for "print labels for changed prices"
+      UPDATE products SET price_changed_at = COALESCE(updated_at, created_at);
+      ALTER TABLE transaction_items ADD COLUMN list_price REAL;    -- normal price, when a wholesale price was used
+      ALTER TABLE transactions ADD COLUMN voucher_amount REAL DEFAULT 0;
+      ALTER TABLE transactions ADD COLUMN voucher_id     INTEGER;
+
+      CREATE TABLE IF NOT EXISTS supplier_returns (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_number TEXT UNIQUE NOT NULL,
+        supplier_id   INTEGER NOT NULL REFERENCES suppliers(id),
+        status        TEXT NOT NULL DEFAULT 'CREDIT_DUE',  -- CREDIT_DUE | CREDITED
+        total         REAL NOT NULL DEFAULT 0,             -- at cost: what the supplier owes back
+        notes         TEXT,
+        credit_note   TEXT,                                -- supplier's credit note / how it was settled
+        cashier_id    INTEGER,
+        credited_by   INTEGER,
+        credited_at   TIMESTAMP,
+        created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS supplier_return_items (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_id  INTEGER NOT NULL REFERENCES supplier_returns(id),
+        product_id INTEGER NOT NULL REFERENCES products(id),
+        batch_id   INTEGER,
+        qty        REAL NOT NULL,
+        unit_cost  REAL NOT NULL DEFAULT 0,
+        reason     TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS gift_vouchers (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        code          TEXT UNIQUE NOT NULL,              -- 13 digits starting 29 (prints as a barcode)
+        initial_value REAL NOT NULL,
+        balance       REAL NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'ACTIVE',    -- ACTIVE | CANCELLED
+        expires_on    DATE,
+        issued_to     TEXT,
+        note          TEXT,
+        issue_method  TEXT,                              -- CASH | CARD | MOBILE | FREE
+        cashier_id    INTEGER,
+        shift_id      INTEGER,
+        created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS voucher_ledger (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        voucher_id     INTEGER NOT NULL REFERENCES gift_vouchers(id),
+        kind           TEXT NOT NULL,                    -- ISSUE | REDEEM | VOID | CANCEL
+        amount         REAL NOT NULL,                    -- + adds to the balance, − takes off
+        balance_after  REAL NOT NULL,
+        method         TEXT,
+        transaction_id INTEGER,
+        cashier_id     INTEGER,
+        shift_id       INTEGER,
+        note           TEXT,
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_ledger_shift ON voucher_ledger(shift_id);
+    `);
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('voucher_valid_days', '365');
+    is.run('label_layout', '3x8');           // shelf labels per A4 sheet: 3x8 | 2x5 | 4x10
+  },
 ];
 
 const current = db.pragma('user_version', { simple: true }) as number;

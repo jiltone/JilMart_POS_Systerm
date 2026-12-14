@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../api/types';
-import { paymentSlipText, receiptText, receiptUrl, refundText, zReportText } from './receipt';
+import { paymentSlipText, receiptText, receiptUrl, refundText, voucherText, zReportText } from './receipt';
 
 const txn: Transaction = {
   id: 9, receipt_number: 'RCP-20261212-0001', created_at: '2026-12-12 06:30:00', cashier_name: 'Mary', status: 'COMPLETED',
@@ -105,3 +105,45 @@ describe('credit accounts on paper', () => {
     expect(Math.max(...slip.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
   });
 });
+
+describe('wholesale prices and gift vouchers on paper', () => {
+  const gv = { id: 3, code: '2900000000017', initial_value: 2000, balance: 1500, status: 'ACTIVE' as const, expires_on: '2027-12-15',
+    issued_to: 'Nimali', note: null, issue_method: 'CASH', created_at: '2026-12-15 04:00:00', usable: true, reason: null };
+
+  it('a wholesale line shows the normal price', () => {
+    const t = receiptText({ ...txn, items: [{ id: 3, name: 'Sugar 1kg', quantity: 12, price_at_sale: 90, list_price: 100, discount_amount: 0, promo_discount: 0, promo_name: null }] },
+      { printer_width: '32' });
+    expect(t).toContain('wholesale (normal 100.00)');
+    expect(Math.max(...t.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
+  });
+
+  it('a voucher payment shows what is left on the voucher', () => {
+    for (const w of ['48', '32']) {
+      const t = receiptText({ ...txn, payment_method: 'SPLIT', cash_given: 0, change_given: 0, voucher_amount: 270, voucher: { code: gv.code, balance: 1230 } },
+        { printer_width: w });
+      expect(t).toMatch(/Gift voucher:\s+270\.00/);
+      expect(t).toMatch(/…0017 left:\s+1,230\.00/);
+      expect(Math.max(...t.split('\n').map(l => l.length))).toBeLessThanOrEqual(Number(w));
+    }
+  });
+
+  it('prints the voucher itself, and vouchers sold on the Z-report', () => {
+    const v = voucherText(gv, { store_name: 'JilMart', printer_width: '32' });
+    expect(v).toContain('GIFT VOUCHER');
+    expect(v).toContain('2900000000017');
+    expect(Math.max(...v.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
+    const z = zReportText({ ...zBase, summary: { ...zBase.summary, voucher_sales: 300,
+      vouchers_sold: { count: 2, total: 3000, cash: 2000, card: 1000, mobile: 0, free: 0 } } }, { printer_width: '32' });
+    expect(z).toContain('GIFT VOUCHERS SOLD (2)');
+    expect(z).toMatch(/\+ Vouchers:\s+2,000\.00/);
+    expect(Math.max(...z.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
+  });
+});
+
+const zBase = {
+  id: 5, cashier_id: 2, cashier_name: 'Mary', status: 'CLOSED' as const, opening_float: 1000, notes: '',
+  opened_at: '2026-12-15 03:00:00', closed_at: '2026-12-15 12:00:00',
+  summary: { sales_count: 1, gross_sales: 300, discounts: 0, tax: 0, net_sales: 300, cash_sales: 0, card_sales: 0,
+    mobile_sales: 0, card_count: 0, mobile_count: 0, voids: { count: 0, total: 0 }, refunds: [],
+    refund_total: 0, cash_refunds: 0, opening_float: 1000, expected_cash: 3000, counted_cash: 3000, variance: 0 },
+};

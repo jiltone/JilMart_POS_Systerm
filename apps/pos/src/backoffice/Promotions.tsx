@@ -4,8 +4,10 @@ import { del, get, post, put } from '../api/client';
 import { Modal } from '../components/Modal';
 import { money } from '../lib/format';
 import { Pricing, type Promotion } from '../lib/shared';
+import { queryParam } from '../router';
 import { toast } from '../store/ui';
-import { DataTable, PageHeader, Pill, errText, todayIso, useServerEvents, type PillTone } from './common';
+import { DataTable, PageHeader, Pill, Tabs, errText, todayIso, useServerEvents, type PillTone } from './common';
+import { GiftVouchers } from './GiftVouchers';
 import type { InvProduct } from './Inventory';
 
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -44,6 +46,7 @@ export function Promotions() {
   const [products, setProducts] = useState<InvProduct[]>([]);
   const [cats, setCats] = useState<string[]>([]);
   const [editing, setEditing] = useState<Promotion | 'new' | null>(null);
+  const [tab, setTab] = useState<'promos' | 'vouchers'>(queryParam('tab') === 'vouchers' ? 'vouchers' : 'promos');
 
   const load = useCallback(() => get<Promotion[]>('/api/promotions').then(setPromos).catch(e => toast(errText(e), 'error')), []);
   useEffect(() => {
@@ -73,9 +76,11 @@ export function Promotions() {
   return (
     <>
       <PageHeader title="Promotions" sub="Offers apply automatically at every till — also while offline.">
-        <button className="btn btn-primary" onClick={() => setEditing('new')}>+ New promotion</button>
+        {tab === 'promos' && <button className="btn btn-primary" onClick={() => setEditing('new')}>+ New promotion</button>}
       </PageHeader>
-      <DataTable colSpan={6} loading={!promos} empty='No promotions yet. Click "+ New promotion".' head={
+      <Tabs<'promos' | 'vouchers'> tabs={[['promos', '🏷️ Offers'], ['vouchers', '🎁 Gift vouchers']]} value={tab} onChange={setTab} />
+      {tab === 'vouchers' && <GiftVouchers />}
+      {tab === 'promos' && <DataTable colSpan={6} loading={!promos} empty='No promotions yet. Click "+ New promotion".' head={
         <tr><th>Promotion</th><th>Offer</th><th>Applies to</th><th>When</th><th>Status</th><th /></tr>}>
         {(promos || []).map(p => {
           const [label, tone] = statusOf(p);
@@ -94,7 +99,7 @@ export function Promotions() {
             </tr>
           );
         })}
-      </DataTable>
+      </DataTable>}
       {editing && <PromoForm promo={editing === 'new' ? null : editing} products={products} cats={cats}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
     </>

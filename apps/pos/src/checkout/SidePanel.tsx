@@ -16,10 +16,11 @@ interface Props {
   onWeigh(p: Product): void;
   onCustomer(): void;
   onReceive(): void;
+  onVoucher(code: string): void;
   onCustomItem(name: string, price: number): void;
 }
 
-export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ totals, onPay, onWeigh, onCustomer, onReceive, onCustomItem }, ref) {
+export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ totals, onPay, onWeigh, onCustomer, onReceive, onVoucher, onCustomItem }, ref) {
   const { discountPct, customer, usePoints } = useCart();
   const { setDiscount, setCustomer, setUsePoints } = useCart.getState();
   const { settings, quickKeys, online } = usePos();
@@ -58,6 +59,7 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
     const r = await lookupCode(code);
     if (r.kind === 'added') return;
     if (r.kind === 'weigh') { onWeigh(r.product); return; }
+    if (r.kind === 'voucher') { onVoucher(r.code); return; }
     if (mine !== seq.current) return;          // something newer was scanned or typed meanwhile
     if (r.results.length === 1) pick(r.results[0]);
     else { setQ(code); setResults(r.results); if (!r.results.length) toast('No product found', 'warning'); }

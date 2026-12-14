@@ -17,6 +17,7 @@ export interface CartLine {
   units_per: number;
   item_discount: number;       // %
   stock?: number;              // units in stock when added (for warnings)
+  tiers?: string | null;       // wholesale prices of the product
 }
 
 export interface CartTotals {
@@ -45,7 +46,7 @@ export function cartTotals(opts: {
   const p = Pricing.price({
     lines: opts.cart.map(i => ({
       product_id: i.product_id, category: i.category, price: i.unit_price, qty: i.quantity,
-      weighed: i.weighed, pack: !!i.pack_id, discount_pct: i.item_discount,
+      weighed: i.weighed, pack: !!i.pack_id, discount_pct: i.item_discount, tiers: i.tiers ?? null,
     })),
     promos: opts.promos, globalPct: opts.discountPct, now: opts.now,
   });

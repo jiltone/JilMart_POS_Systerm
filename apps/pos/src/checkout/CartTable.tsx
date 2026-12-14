@@ -42,6 +42,7 @@ export function CartTable({ totals }: { totals: CartTotals }) {
               <td>
                 <div className="item-name">{l.name}</div>
                 <div className="item-sub">{l.weighed ? 'per kg' : l.unit} · {l.barcode}</div>
+                {p && p.tier_min != null && <div className="promo-tag wholesale-tag">📦 Wholesale price ({p.tier_min}+)</div>}
                 {p && p.promo_discount > 0 && <div className="promo-tag">🏷 {p.promo_name} −{p.promo_discount.toFixed(2)}</div>}
               </td>
               <td className="c-qty">
@@ -58,7 +59,8 @@ export function CartTable({ totals }: { totals: CartTotals }) {
                   </span>
                 )}
               </td>
-              <td className="c-money">{money(l.unit_price)}</td>
+              <td className="c-money">{p && p.unit_price !== l.unit_price
+                ? <><div className="was">{money(l.unit_price)}</div>{money(p.unit_price)}</> : money(l.unit_price)}</td>
               <td className="c-disc">
                 <input type="number" min="0" max="100" value={l.item_discount} onChange={e => setLineDiscount(i, Number(e.target.value))}
                   aria-label={`Discount % on ${l.name}`} />

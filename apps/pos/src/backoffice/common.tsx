@@ -124,7 +124,7 @@ export function ExpiryText({ date, days }: { date: string | null; days: number |
 }
 
 // Print a full A4 page (purchase orders, reports) through the normal print window
-export function printPage(title: string, body: string) {
+export function printPage(title: string, body: string, css = '') {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
   document.body.appendChild(frame);
@@ -133,7 +133,7 @@ export function printPage(title: string, body: string) {
   doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     body{font-family:Arial,sans-serif;margin:24px;color:#111}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:18px}
     th,td{border-bottom:1px solid #ddd;padding:7px;text-align:left;font-size:13px}.r{text-align:right}.muted{color:#666;font-size:13px}
-    .grid{display:flex;justify-content:space-between;gap:24px;margin-top:18px;font-size:13px}</style></head><body>${body}</body></html>`);
+    .grid{display:flex;justify-content:space-between;gap:24px;margin-top:18px;font-size:13px}${css}</style></head><body>${body}</body></html>`);
   doc.close();
   const go = () => { frame.contentWindow?.focus(); frame.contentWindow?.print(); setTimeout(() => frame.remove(), 60000); };
   if (doc.readyState === 'complete') setTimeout(go, 50); else frame.onload = go;

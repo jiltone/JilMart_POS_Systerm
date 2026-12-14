@@ -13,7 +13,7 @@ import { usePos } from '../store/pos';
 import { toast, useUi } from '../store/ui';
 import { addProduct, lookupCode, pay, scansSettled, sendCartToDisplay } from './actions';
 import { CartTable } from './CartTable';
-import { CustomerDialog, OpenShiftDialog, PaymentDialog, ReceiptDialog, ReceivePaymentDialog, RecallDialog, WeighDialog } from './dialogs';
+import { CustomerDialog, OpenShiftDialog, PaymentDialog, ReceiptDialog, ReceivePaymentDialog, RecallDialog, SellVoucherDialog, WeighDialog } from './dialogs';
 import { SidePanel, type SearchHandle } from './SidePanel';
 import {
   AddProductDialog, CloseShiftDialog, DocDialog, ReturnsDialog, SendReceiptDialog, TillSetupDialog, zReport,
@@ -21,7 +21,8 @@ import {
 
 type Dialog =
   | { kind: 'none' }
-  | { kind: 'pay'; method: PaymentMethod }
+  | { kind: 'pay'; method: PaymentMethod; voucher?: string }
+  | { kind: 'sell-voucher' }
   | { kind: 'weigh'; product: Product }
   | { kind: 'customer' }
   | { kind: 'receive' }
@@ -78,6 +79,13 @@ export function Checkout() {
     setDialog({ kind: 'pay', method });
   }, []);
 
+  // A gift voucher was scanned: pay (part of) the bill with it
+  const payWithVoucher = useCallback(async (code: string) => {
+    await scansSettled();
+    if (!useCart.getState().lines.length) { toast('Scan the items first, then the gift voucher', 'warning'); return; }
+    setDialog({ kind: 'pay', method: 'SPLIT', voucher: code });
+  }, []);
+
   const confirmPay = async (method: PaymentMethod, extra: PaymentExtra) => {
     const txn = await pay(method, extra);
     if (txn) { setDialog({ kind: 'receipt', txn }); if (!txn.offline) toast('Payment received'); }
@@ -113,6 +121,7 @@ export function Checkout() {
   useScanner(async code => {
     const r = await lookupCode(code);
     if (r.kind === 'weigh') setDialog({ kind: 'weigh', product: r.product });
+    else if (r.kind === 'voucher') void payWithVoucher(r.code);
     else if (r.kind === 'search') {
       if (isSupervisor && online && window.confirm(`No product has barcode ${code}. Add it now?`)) openAddProduct(code);
       else toast(`No product with barcode ${code}`, 'warning');
@@ -160,6 +169,7 @@ export function Checkout() {
           {shift && <span className="pill pill-ok">Shift #{shift.id} · {timeText(shift.opened_at)}</span>}
           <span className="receipt-no">RCP-{todayCode()}-…</span>
           <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'returns' })}>↩ Returns <kbd>F8</kbd></button>
+          <button className="btn btn-secondary btn-sm" onClick={() => (online ? setDialog({ kind: 'sell-voucher' }) : toast('Gift vouchers need the server', 'warning'))}>🎁 Voucher</button>
           {shift && <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'close-shift' })}>🔒 Close shift</button>}
           {isSupervisor && <button className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'till' })}>⚙ Till</button>}
           <a className="btn btn-secondary btn-sm" {...linkProps('inventory')} title="Inventory, reports, settings…">Back office ↗</a>
@@ -188,14 +198,16 @@ export function Checkout() {
         onWeigh={p => setDialog({ kind: 'weigh', product: p })}
         onCustomer={() => (online ? setDialog({ kind: 'customer' }) : toast('Finding customers needs the server', 'warning'))}
         onReceive={() => setDialog({ kind: 'receive' })}
+        onVoucher={code => void payWithVoucher(code)}
         onCustomItem={(name, price) => { useCart.getState().addCustom(name, price); toast(`Added: ${name}`, 'success', 1200); }} />
 
       {needShift && <OpenShiftDialog />}
-      {dialog.kind === 'pay' && <PaymentDialog method={dialog.method} total={totals.total} onClose={close}
+      {dialog.kind === 'pay' && <PaymentDialog method={dialog.method} total={totals.total} onClose={close} voucherCode={dialog.voucher}
         onPay={extra => confirmPay(dialog.method, extra)} />}
       {dialog.kind === 'weigh' && <WeighDialog product={dialog.product} onClose={close}
         onAdd={kg => { addProduct({ ...dialog.product, scale_qty: kg }); close(); }} />}
       {dialog.kind === 'customer' && <CustomerDialog onClose={close} />}
+      {dialog.kind === 'sell-voucher' && <SellVoucherDialog onClose={close} onDone={d => setDialog({ kind: 'doc', ...d })} />}
       {dialog.kind === 'receive' && cart.customer && <ReceivePaymentDialog customer={cart.customer} onClose={close}
         onDone={slip => setDialog({ kind: 'doc', ...slip })} />}
       {dialog.kind === 'recall' && <RecallDialog onClose={close} />}

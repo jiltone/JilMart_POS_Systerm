@@ -5,7 +5,7 @@ const audit   = require('../lib/audit');
 const { r2 }  = require('../lib/money');
 const { requireRole } = require('../lib/auth');
 const { emitStock } = require('../lib/events');
-const { r3, addBatch } = require('../lib/stock');
+const { r3, addBatch, consumeBatches } = require('../lib/stock');
 const insights = require('../lib/insights');
 
 router.use(requireRole('supervisor'));
@@ -14,7 +14,8 @@ const fail = (status, error) => ({ status, error });
 
 // ── Suppliers ────────────────────────────────────────────────────────────────
 router.get('/suppliers', (req, res) => {
-  res.json(db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM products p WHERE p.supplier_id=s.id AND p.is_active=1) as product_count
+  res.json(db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM products p WHERE p.supplier_id=s.id AND p.is_active=1) as product_count,
+                         (SELECT COALESCE(ROUND(SUM(total),2),0) FROM supplier_returns r WHERE r.supplier_id=s.id AND r.status='CREDIT_DUE') as credit_due
                        FROM suppliers s ORDER BY s.is_active DESC, s.name`).all());
 });
 
@@ -55,13 +56,14 @@ router.get('/suggest', (req, res) => {
 });
 
 // ── Purchase orders ──────────────────────────────────────────────────────────
-function nextPoNumber() {
+function nextNumber(table, column, prefix) {
   const d = new Date();
   const code = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const last = db.prepare("SELECT po_number FROM purchase_orders WHERE po_number LIKE ? ORDER BY id DESC LIMIT 1").get(`PO-${code}-%`);
-  const seq = last ? parseInt(last.po_number.split('-').pop()) + 1 : 1;
-  return `PO-${code}-${String(seq).padStart(4, '0')}`;
+  const last = db.prepare(`SELECT ${column} as n FROM ${table} WHERE ${column} LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}-${code}-%`);
+  const seq = last ? parseInt(last.n.split('-').pop()) + 1 : 1;
+  return `${prefix}-${code}-${String(seq).padStart(4, '0')}`;
 }
+const nextPoNumber = () => nextNumber('purchase_orders', 'po_number', 'PO');
 
 function loadPo(id) {
   const po = db.prepare(`SELECT po.*, s.name as supplier_name, s.phone as supplier_phone, s.email as supplier_email,
@@ -186,6 +188,87 @@ router.post('/orders/:id/receive', (req, res) => {
   audit(req, 'PO_RECEIVED', 'purchase_order', po.id, { po: po.po_number, lines: lines.length });
   emitStock(touched);
   res.json(loadPo(po.id));
+});
+
+// ── Returns to suppliers ─────────────────────────────────────────────────────
+// Damaged, expired or wrong goods go back: stock comes down and the supplier
+// owes the cost back until they give a credit note.
+function loadReturn(id) {
+  const r = db.prepare(`SELECT r.*, s.name as supplier_name, s.phone as supplier_phone, s.address as supplier_address,
+      c.name as cashier_name FROM supplier_returns r JOIN suppliers s ON s.id=r.supplier_id
+      LEFT JOIN cashiers c ON c.id=r.cashier_id WHERE r.id=?`).get(id);
+  if (!r) return null;
+  r.items = db.prepare(`SELECT i.*, p.name, p.barcode, p.unit, p.is_weighed, b.batch_no, b.expiry_date FROM supplier_return_items i
+      JOIN products p ON p.id=i.product_id LEFT JOIN product_batches b ON b.id=i.batch_id WHERE i.return_id=? ORDER BY i.id`).all(id);
+  return r;
+}
+
+router.get('/returns', (req, res) => {
+  const status = ['CREDIT_DUE', 'CREDITED'].includes(req.query.status) ? req.query.status : null;
+  res.json(db.prepare(`SELECT r.*, s.name as supplier_name, (SELECT COUNT(*) FROM supplier_return_items i WHERE i.return_id=r.id) as item_count
+      FROM supplier_returns r JOIN suppliers s ON s.id=r.supplier_id ${status ? 'WHERE r.status=?' : ''}
+      ORDER BY r.id DESC LIMIT 300`).all(...(status ? [status] : [])));
+});
+
+router.get('/returns/:id', (req, res) => {
+  const r = loadReturn(req.params.id);
+  if (!r) throw fail(404, 'Return not found');
+  res.json(r);
+});
+
+router.post('/returns', (req, res) => {
+  const b = req.body || {};
+  const sup = db.prepare('SELECT * FROM suppliers WHERE id=?').get(b.supplier_id);
+  if (!sup) throw fail(400, 'Choose the supplier');
+  if (!Array.isArray(b.items) || !b.items.length) throw fail(400, 'Add at least one item to return');
+
+  const id = db.transaction(() => {
+    const lines = b.items.map(it => {
+      const p = db.prepare('SELECT * FROM products WHERE id=?').get(it.product_id);
+      if (!p) throw fail(400, 'Product not found');
+      const qty = p.is_weighed ? r3(it.qty) : Number(it.qty);
+      if (!(qty > 0) || (!p.is_weighed && !Number.isInteger(qty))) throw fail(400, `Enter how many ${p.name} go back`);
+      if (p.track_stock && qty > r3(p.stock_quantity)) throw fail(400, `Only ${p.stock_quantity} ${p.name} in stock`);
+      let batch = null;
+      if (it.batch_id) {
+        batch = db.prepare('SELECT * FROM product_batches WHERE id=? AND product_id=?').get(it.batch_id, p.id);
+        if (!batch) throw fail(400, `That batch is not ${p.name}`);
+        if (qty > r3(batch.qty_remaining)) throw fail(400, `Only ${batch.qty_remaining} left in batch ${batch.batch_no || '#' + batch.id}`);
+      }
+      const cost = it.unit_cost == null || it.unit_cost === '' ? r2(batch?.unit_cost ?? p.cost_price) : r2(it.unit_cost);
+      if (!(cost >= 0)) throw fail(400, 'Cost cannot be negative');
+      return { p, qty, batch, cost, reason: String(it.reason || '').trim().slice(0, 100) || null };
+    });
+    const total = r2(lines.reduce((s, l) => s + l.qty * l.cost, 0));
+    const r = db.prepare(`INSERT INTO supplier_returns (return_number,supplier_id,total,notes,cashier_id) VALUES (?,?,?,?,?)`)
+      .run(nextNumber('supplier_returns', 'return_number', 'SRN'), sup.id, total, String(b.notes || '').slice(0, 300), req.user.id);
+    for (const l of lines) {
+      db.prepare('INSERT INTO supplier_return_items (return_id,product_id,batch_id,qty,unit_cost,reason) VALUES (?,?,?,?,?,?)')
+        .run(r.lastInsertRowid, l.p.id, l.batch?.id ?? null, l.qty, l.cost, l.reason);
+      db.prepare('UPDATE products SET stock_quantity=ROUND(stock_quantity-?,3),updated_at=CURRENT_TIMESTAMP WHERE id=?').run(l.qty, l.p.id);
+      if (l.batch) db.prepare('UPDATE product_batches SET qty_remaining=ROUND(qty_remaining-?,3) WHERE id=?').run(l.qty, l.batch.id);
+      else consumeBatches(l.p.id, l.qty);
+    }
+    return r.lastInsertRowid;
+  })();
+  const ret = loadReturn(id);
+  audit(req, 'SUPPLIER_RETURN', 'supplier', sup.id, { return: ret.return_number, supplier: sup.name, total: ret.total,
+    items: ret.items.map(i => `${i.name} x${i.qty}`).join(', ') });
+  emitStock(ret.items.map(i => i.product_id));
+  res.status(201).json(ret);
+});
+
+// The supplier gave a credit note, refund or replacement
+router.post('/returns/:id/credited', (req, res) => {
+  const r = db.prepare('SELECT * FROM supplier_returns WHERE id=?').get(req.params.id);
+  if (!r) throw fail(404, 'Return not found');
+  if (r.status !== 'CREDIT_DUE') throw fail(409, 'This return is already settled');
+  const note = String(req.body.credit_note || '').trim();
+  if (!note) throw fail(400, 'Enter the credit note number or how it was settled');
+  db.prepare("UPDATE supplier_returns SET status='CREDITED', credit_note=?, credited_by=?, credited_at=CURRENT_TIMESTAMP WHERE id=?")
+    .run(note.slice(0, 120), req.user.id, r.id);
+  audit(req, 'SUPPLIER_RETURN_CREDITED', 'supplier', r.supplier_id, { return: r.return_number, total: r.total, credit_note: note });
+  res.json(loadReturn(r.id));
 });
 
 module.exports = router;

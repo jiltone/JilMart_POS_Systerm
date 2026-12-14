@@ -1,6 +1,6 @@
 // Customers: details, loyalty points, recent purchases and credit accounts
 // ("the book": credit limit, what they owe, payments, statement, reminders).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { get, post, put } from '../api/client';
 import type { CreditAccount, Customer, LedgerRow } from '../api/types';
 import { ReceivePaymentDialog } from '../checkout/dialogs';
@@ -102,6 +102,8 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
   const [slip, setSlip] = useState<{ title: string; text: string } | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const reload = useCallback(async () => {
     if (!id) return;
     try {
@@ -112,8 +114,8 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
       setRecent(c.recent);
       const l = await get<{ rows: LedgerRow[] }>(`/api/customers/${id}/ledger`);
       setLedger(l.rows.slice(-50).reverse());
-    } catch (e) { toast(errText(e), 'error'); onClose(); }
-  }, [id, onClose]);
+    } catch (e) { toast(errText(e), 'error'); closeRef.current(); }
+  }, [id]);   // not onClose: a new onClose from the page behind must not reload (and wipe what is being typed)
   useEffect(() => { void reload(); }, [reload]);
 
   async function save() {

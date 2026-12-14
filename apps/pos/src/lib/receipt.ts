@@ -1,6 +1,6 @@
 // Receipt text in fixed-width columns: the same layout the thermal printers
 // use (Settings → Receipt → printer width: 48 for 80mm paper, 32 for 58mm).
-import type { ClosedShift, Customer, LedgerRow, Refund, Settings, Transaction } from '../api/types';
+import type { ClosedShift, Customer, GiftVoucher, LedgerRow, Refund, Settings, Transaction } from '../api/types';
 import { amount, dateText, timeText } from './format';
 
 // Column helpers shared by receipts, refund slips and Z-reports
@@ -38,6 +38,7 @@ export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): str
     }
     const promo = i.promo_discount || 0;
     const manual = Math.round(((i.discount_amount || 0) - promo) * 100) / 100;
+    if (i.list_price && i.list_price > i.price_at_sale) l += `\n${padR(`  wholesale (normal ${amount(i.list_price)})`, W)}`;
     if (promo > 0) l += `\n${padR('  * ' + (i.promo_name || 'Promotion'), W - 12)}${padL('-' + amount(promo), 12)}`;
     if (manual > 0) l += `\n${padR('  discount', W - 12)}${padL('-' + amount(manual), 12)}`;
     return l;
@@ -84,6 +85,8 @@ export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): str
     dline,
     `Payment : ${txn.payment_method === 'CREDIT' ? 'ON ACCOUNT' : txn.payment_method}`,
     txn.payment_method === 'SPLIT' && (txn.credit_amount ?? 0) > 0 ? row('On account:', amount(txn.credit_amount!)) : null,
+    (txn.voucher_amount ?? 0) > 0 ? row('Gift voucher:', amount(txn.voucher_amount!)) : null,
+    (txn.voucher_amount ?? 0) > 0 && txn.voucher ? row(`  …${txn.voucher.code.slice(-4)} left:`, amount(txn.voucher.balance)) : null,
     txn.payment_method === 'SPLIT' && txn.card_amount > 0 ? row('Card:', amount(txn.card_amount)) : null,
     txn.payment_method === 'SPLIT' && txn.mobile_amount > 0 ? row('Mobile:', amount(txn.mobile_amount)) : null,
     txn.cash_given > 0 ? row('Cash:', amount(txn.cash_given)) : null,
@@ -152,6 +155,13 @@ export function zReportText(shift: ClosedShift, st: Settings): string {
     row(`  Card${s.card_count != null ? ` (${s.card_count} slips)` : ''}:`, amount(s.card_sales)),
     row(`  Mobile${s.mobile_count != null ? ` (${s.mobile_count})` : ''}:`, amount(s.mobile_sales)),
     s.credit_sales ? row(`  Account (${s.credit_count ?? 0}):`, amount(s.credit_sales)) : null,
+    s.voucher_sales ? row('  Gift vouchers:', amount(s.voucher_sales)) : null,
+    s.vouchers_sold?.count ? line : null,
+    s.vouchers_sold?.count ? `GIFT VOUCHERS SOLD (${s.vouchers_sold.count})` : null,
+    s.vouchers_sold?.cash ? row('  Cash:', amount(s.vouchers_sold.cash)) : null,
+    s.vouchers_sold?.card ? row('  Card:', amount(s.vouchers_sold.card)) : null,
+    s.vouchers_sold?.mobile ? row('  Mobile:', amount(s.vouchers_sold.mobile)) : null,
+    s.vouchers_sold?.free ? row('  Free:', amount(s.vouchers_sold.free)) : null,
     s.credit_payments?.count ? line : null,
     s.credit_payments?.count ? `ACCOUNT PAYMENTS (${s.credit_payments.count})` : null,
     s.credit_payments?.cash ? row('  Cash:', amount(s.credit_payments.cash)) : null,
@@ -162,6 +172,7 @@ export function zReportText(shift: ClosedShift, st: Settings): string {
     row('  Opening float:', amount(s.opening_float)),
     row('  + Cash sales:', amount(s.cash_sales)),
     s.credit_payments?.cash ? row('  + Acct paid:', amount(s.credit_payments.cash)) : null,
+    s.vouchers_sold?.cash ? row('  + Vouchers:', amount(s.vouchers_sold.cash)) : null,
     row('  - Cash refunds:', amount(s.cash_refunds)),
     row('  Expected cash:', amount(s.expected_cash)),
     row('  Counted cash:', amount(s.counted_cash ?? 0)),
@@ -189,5 +200,22 @@ export function paymentSlipText(p: LedgerRow, c: Customer, st: Settings): string
     row('Still owed:', amount(p.balance_after)),
     dline,
     center('Thank you!'),
+  ].filter((l): l is string => l !== null).join('\n');
+}
+
+// The gift voucher itself (printed with its barcode underneath)
+export function voucherText(v: GiftVoucher, st: Settings): string {
+  const { W, center, row, dline, header } = layout(st);
+  return [
+    header.join('\n'), dline, center('GIFT VOUCHER'), dline, '',
+    center(`LKR ${amount(v.initial_value)}`), '',
+    v.issued_to ? center(`For: ${v.issued_to}`.slice(0, W)) : null,
+    row('Voucher no:', v.code),
+    v.expires_on ? row('Valid until:', dateText(v.expires_on)) : null,
+    ...when(v.created_at, W),
+    dline,
+    center('Spend all or part of it on'),
+    center('any bill. Keep it safe: it is'),
+    center('like cash. No cash refunds.'),
   ].filter((l): l is string => l !== null).join('\n');
 }

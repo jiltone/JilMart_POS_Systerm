@@ -283,3 +283,9 @@ a.pill { cursor: pointer; }
 .credit-box { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
 .credit-box div { background: var(--surface-2); border-radius: var(--radius); padding: 8px 12px; display: flex; flex-direction: column; }
 .credit-box span { font-size: 12px; color: var(--text-3); }
+
+/* Wholesale prices and gift vouchers */
+.wholesale-tag { color: #0f766e; }
+.voucher-box { display: flex; gap: 8px; align-items: flex-end; }
+.voucher-box .btn { margin-bottom: 2px; }
+.print-qr svg { max-width: 100%; }

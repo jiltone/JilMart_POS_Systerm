@@ -3,12 +3,12 @@
    the cart and to sell offline), so the two can never disagree.
 
    price({ lines, promos, globalPct, now }) →
-     lines[i]: { gross, promo_discount, promo_name, manual_discount, discount, net }
+     lines[i]: { unit_price, tier_min, gross, promo_discount, promo_name, manual_discount, discount, net }
      subtotal, globalDisc, promoSavings, total
 
-   A line is { product_id, category, price, qty, weighed, pack, discount_pct }.
-   Order: promotion first, then the cashier's line discount on what is left,
-   then the whole-cart discount.
+   A line is { product_id, category, price, qty, weighed, pack, discount_pct, tiers }.
+   Order: wholesale (quantity) price first, then promotion, then the
+   cashier's line discount on what is left, then the whole-cart discount.
    ─────────────────────────────────────────────────────────────────────────── */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -21,6 +21,26 @@
   const pad = n => String(n).padStart(2, '0');
   const localDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const localTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  // ── Wholesale prices: buy at least min_qty, pay `price` per unit ──────────
+  // tiers: [{ min_qty, price }] as an array or the JSON text kept on a product
+  function parseTiers(t) {
+    let a = t;
+    if (typeof t === 'string') { try { a = JSON.parse(t || '[]'); } catch { return []; } }
+    if (!Array.isArray(a)) return [];
+    return a.map(x => ({ min_qty: Number(x && x.min_qty), price: r2(x && x.price) }))
+      .filter(x => x.min_qty > 0 && x.price > 0)
+      .sort((x, y) => x.min_qty - y.min_qty);
+  }
+
+  // The best wholesale price for this quantity (never more than the normal price)
+  function tierPrice(price, qty, tiers) {
+    let best = null;
+    for (const t of parseTiers(tiers)) {
+      if (Number(qty) + 1e-9 >= t.min_qty && t.price < price && (!best || t.price < best.price)) best = t;
+    }
+    return best ? { price: best.price, min_qty: best.min_qty } : { price: r2(price), min_qty: null };
+  }
 
   // ── Is a promotion running right now? ──────────────────────────────────────
   function isActive(p, now) {
@@ -119,13 +139,15 @@
   }
 
   function price({ lines, promos = [], globalPct = 0, now = new Date() }) {
-    const promo = applyPromotions(lines, promos, now);
-    const priced = lines.map((l, i) => {
+    const tiered = lines.map(l => (l.pack || !l.tiers ? { price: r2(l.price), min_qty: null } : tierPrice(Number(l.price) || 0, l.qty, l.tiers)));
+    const atPrice = lines.map((l, i) => Object.assign({}, l, { price: tiered[i].price }));
+    const promo = applyPromotions(atPrice, promos, now);
+    const priced = atPrice.map((l, i) => {
       const gross  = r2((Number(l.price) || 0) * (Number(l.qty) || 0));
       const pd     = Math.min(promo[i].promo_discount, gross);
       const manual = r2((gross - pd) * (Number(l.discount_pct) || 0) / 100);
       const discount = r2(pd + manual);
-      return { gross, promo_discount: pd, promo_name: promo[i].promo_name,
+      return { unit_price: tiered[i].price, tier_min: tiered[i].min_qty, gross, promo_discount: pd, promo_name: promo[i].promo_name,
                manual_discount: manual, discount, net: r2(gross - discount) };
     });
     const subtotal     = r2(priced.reduce((s, l) => s + l.net, 0));
@@ -162,5 +184,5 @@
 
   const samePlu = (a, b) => String(a || '').replace(/^0+/, '') === String(b || '').replace(/^0+/, '') && String(a || '') !== '';
 
-  return { r2, r3, isActive, applyPromotions, price, parseScale, scaleQty, samePlu };
+  return { r2, r3, isActive, applyPromotions, price, parseTiers, tierPrice, parseScale, scaleQty, samePlu };
 });

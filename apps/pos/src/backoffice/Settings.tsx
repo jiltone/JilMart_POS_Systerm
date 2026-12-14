@@ -66,6 +66,7 @@ function StoreTab({ s, save }: { s: SettingsMap; save: Save }) {
     max_cashier_discount: '10', allow_negative_stock: '0', require_shift: '1',
     loyalty_enabled: '1', loyalty_points_per_100: '1', loyalty_point_value: '1', loyalty_min_redeem: '100',
     scale_prefix: '20', scale_plu_digits: '5', scale_value: 'weight', scale_price_decimals: '0', expiry_warning_days: '30',
+    voucher_valid_days: '365', label_layout: '3x8',
   });
   const per = Number(f.loyalty_points_per_100) || 0, val = Number(f.loyalty_point_value) || 0;
   const pts = Math.floor(5000 * per / 100);
@@ -99,6 +100,14 @@ function StoreTab({ s, save }: { s: SettingsMap; save: Save }) {
         </div>
         <p className="muted small">Example: a LKR 5,000 bill earns {pts} points (worth LKR {(pts * val).toFixed(2)}, {(per * val).toFixed(2)}% back).
           Customers can spend points once they have {Number(f.loyalty_min_redeem) || 0}.</p>
+      </Card>
+      <Card title="Gift vouchers & shelf labels">
+        <div className="grid-2">
+          <Field label="Gift vouchers are valid for (days)" hint="0 = never expire"><input type="number" min="0" max="3650" {...bind('voucher_valid_days')} /></Field>
+          <Field label="Shelf label size"><select {...bind('label_layout')}>
+            <option value="3x8">Small — 24 per A4 sheet</option><option value="2x5">Large — 10 per A4 sheet</option><option value="4x10">Tiny — 40 per A4 sheet</option>
+          </select></Field>
+        </div>
       </Card>
       <Card title="Scale labels & expiry">
         <div className="grid-2">
@@ -397,6 +406,8 @@ const AUDIT: Record<string, string> = {
   AI_BRIEFING: '✨ AI briefing', BATCH_WRITE_OFF: '🗑️ Batch written off', CUSTOMER_CREATE: '👥 Customer added', CUSTOMER_UPDATE: '👥 Customer changed',
   DRAWER_OPEN: '💵 Drawer opened (no sale)', OFFLINE_SALE_SYNCED: '📴 Offline sale uploaded', PACK_CREATE: '📦 Pack barcode added',
   PACK_DELETE: '📦 Pack barcode removed', POINTS_ADJUST: '⭐ Points changed', CREDIT_PAYMENT: '📒 Account payment', CREDIT_ADJUST: '📒 Account adjusted', CREDIT_LIMIT: '📒 Credit limit changed', CREDIT_OVER_LIMIT: '📒 Over credit limit (approved)', CREDIT_REMINDER: '📒 Reminder SMS sent', PO_CANCELLED: '🚚 Order cancelled', PO_CREATE: '🚚 Order created',
+  SUPPLIER_RETURN: '↩ Goods returned to supplier', SUPPLIER_RETURN_CREDITED: '↩ Supplier return settled',
+  VOUCHER_ISSUE: '🎁 Gift voucher made', VOUCHER_CANCEL: '🎁 Gift voucher cancelled',
   PO_ORDERED: '🚚 Order sent', PO_RECEIVED: '🚚 Goods received', PROMO_CREATE: '🏷️ Promotion added', PROMO_DELETE: '🏷️ Promotion deleted',
   PROMO_UPDATE: '🏷️ Promotion changed', RECEIPT_WHATSAPP: '📱 Receipt sent', SUPPLIER_CREATE: '🏭 Supplier added', SUPPLIER_UPDATE: '🏭 Supplier changed',
 };

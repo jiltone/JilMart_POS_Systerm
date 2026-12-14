@@ -11,6 +11,7 @@ const { r3, consumeBatches } = require('../lib/stock');
 const crypto = require('crypto');
 const notify = require('../lib/notify');
 const credit = require('../lib/credit');
+const vouchers = require('./vouchers');
 
 // Offline sales keep the time they really happened (within reason)
 function offlineTime(v) {
@@ -47,6 +48,7 @@ function loadTxn(id) {
     LEFT JOIN cashiers c ON t.cashier_id=c.id WHERE t.id=?`).get(id);
   if (!t) return null;
   if (t.customer_id) t.customer = db.prepare('SELECT id,name,phone,points,credit_limit,credit_balance FROM customers WHERE id=?').get(t.customer_id);
+  if (t.voucher_id) t.voucher = db.prepare('SELECT code, balance FROM gift_vouchers WHERE id=?').get(t.voucher_id);
   if (t.credit_amount > 0) t.credit_balance_after = db.prepare(
     "SELECT balance_after FROM credit_ledger WHERE transaction_id=? AND kind='SALE' ORDER BY id LIMIT 1").get(t.id)?.balance_after ?? null;
   t.items = db.prepare(`SELECT ti.*, COALESCE(ti.description,p.name) as name, p.barcode, p.unit, p.is_weighed
@@ -133,7 +135,8 @@ router.post('/', (req, res) => {
   const saleTime  = offline && offlineTime(b.created_at) ? new Date(Date.parse(b.created_at)) : new Date();
   const priced = Pricing.price({
     lines: lines.map(l => ({ product_id: l.product === misc ? null : l.product.id, category: l.product.category,
-                             price: l.price, qty: l.qty, weighed: l.weighed, pack: !!l.pack, discount_pct: l.discPct })),
+                             price: l.price, qty: l.qty, weighed: l.weighed, pack: !!l.pack, discount_pct: l.discPct,
+                             tiers: l.product === misc ? null : l.product.price_tiers })),
     promos: db.prepare('SELECT * FROM promotions WHERE is_active=1').all(),
     globalPct, now: saleTime,
   });
@@ -179,7 +182,7 @@ router.post('/', (req, res) => {
   }
 
   // Payment split
-  let cash_given = 0, change_given = 0, card_amount = 0, mobile_amount = 0, credit_amount = 0;
+  let cash_given = 0, change_given = 0, card_amount = 0, mobile_amount = 0, credit_amount = 0, voucher_amount = 0;
   if (b.payment_method === 'CREDIT') {
     credit_amount = total;
   } else if (b.payment_method === 'CASH') {
@@ -194,10 +197,11 @@ router.post('/', (req, res) => {
     card_amount   = r2(b.card_amount);
     mobile_amount = r2(b.mobile_amount);
     credit_amount = r2(b.credit_amount);
+    voucher_amount = r2(b.voucher_amount);
     cash_given    = r2(b.cash_given);
-    if (card_amount < 0 || mobile_amount < 0 || cash_given < 0 || credit_amount < 0) throw fail(400, 'Amounts cannot be negative');
-    if (r2(card_amount + mobile_amount + credit_amount) > total) throw fail(400, 'Card + mobile + on account is more than the total');
-    const cashPart = r2(total - card_amount - mobile_amount - credit_amount);
+    if (card_amount < 0 || mobile_amount < 0 || cash_given < 0 || credit_amount < 0 || voucher_amount < 0) throw fail(400, 'Amounts cannot be negative');
+    if (r2(card_amount + mobile_amount + credit_amount + voucher_amount) > total) throw fail(400, 'The payments add up to more than the total');
+    const cashPart = r2(total - card_amount - mobile_amount - credit_amount - voucher_amount);
     if (cash_given < cashPart) throw fail(400, 'Split amounts are less than the total');
     change_given = r2(cash_given - cashPart);
   }
@@ -221,6 +225,18 @@ router.post('/', (req, res) => {
     }
   }
 
+  // Gift voucher: check it can pay this much
+  let voucher = null;
+  if (voucher_amount > 0) {
+    voucher = db.prepare('SELECT * FROM gift_vouchers WHERE code=?').get(String(b.voucher_code || '').trim());
+    const st = vouchers.state(voucher);
+    if (!st.usable) {
+      if (!offline || !voucher) throw fail(400, st.reason);
+      flags.push({ voucher_problem: st.reason, code: voucher.code });
+    }
+    if (!offline && voucher_amount > r2(voucher.balance)) throw fail(400, `The voucher only has ${r2(voucher.balance).toFixed(2)} left`);
+  }
+
   const rate = Number(cfg.tax_rate) || 0;           // prices include VAT
   const tax  = rate > 0 ? r2(total * rate / (100 + rate)) : 0;
 
@@ -241,8 +257,8 @@ router.post('/', (req, res) => {
       (receipt_number,subtotal,discount_applied,total_amount,tax_amount,payment_method,
        cash_given,change_given,card_amount,mobile_amount,cashier_id,shift_id,client_ref,notes,
        is_offline,offline_receipt,till,customer_id,points_earned,points_redeemed,points_value,promo_savings,
-       receipt_token,payment_ref,card_last4,credit_amount,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
+       receipt_token,payment_ref,card_last4,credit_amount,voucher_amount,voucher_id,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
     ).run(nextNumber('transactions', 'receipt_number', 'RCP'), subtotal, globalDisc, total, tax,
           b.payment_method, cash_given, change_given, card_amount, mobile_amount,
           cashierId, shift?.id ?? null, b.client_ref ? String(b.client_ref) : null,
@@ -253,16 +269,16 @@ router.post('/', (req, res) => {
           crypto.randomBytes(12).toString('hex'),
           b.payment_ref ? String(b.payment_ref).trim().slice(0, 40) || null : null,
           /^\d{4}$/.test(String(b.card_last4 || '')) ? String(b.card_last4) : null,
-          credit_amount,
+          credit_amount, voucher_amount, voucher?.id ?? null,
           offline ? offlineTime(b.created_at) : null);
 
     const insItem = db.prepare(`INSERT INTO transaction_items
-      (transaction_id,product_id,quantity,price_at_sale,discount_amount,description,pack_id,units_per,promo_discount,promo_name)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+      (transaction_id,product_id,quantity,price_at_sale,discount_amount,description,pack_id,units_per,promo_discount,promo_name,list_price)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
     const decStock = db.prepare('UPDATE products SET stock_quantity=ROUND(stock_quantity-?,3) WHERE id=?');
     for (const l of lines) {
-      insItem.run(txn.lastInsertRowid, l.product.id, l.qty, l.price, l.discount, l.description,
-                  l.pack?.id ?? null, l.unitsPer, l.promo_discount, l.promo_name);
+      insItem.run(txn.lastInsertRowid, l.product.id, l.qty, l.unit_price, l.discount, l.description,
+                  l.pack?.id ?? null, l.unitsPer, l.promo_discount, l.promo_name, l.tier_min ? l.price : null);
       if (l.product.track_stock) {
         decStock.run(r3(l.qty * l.unitsPer), l.product.id);
         consumeBatches(l.product.id, l.qty * l.unitsPer);
@@ -274,6 +290,13 @@ router.post('/', (req, res) => {
         visits=visits+1, last_visit=CURRENT_TIMESTAMP WHERE id=? AND points>=?`)
         .run(pointsRedeemed, pointsEarned, total, customer.id, pointsRedeemed);
       if (!upd.changes) throw fail(409, `${customer.name}'s points changed — please try again`);
+    }
+    if (voucher) {
+      // Another till may be spending the same voucher right now
+      const left = db.prepare('SELECT balance FROM gift_vouchers WHERE id=?').get(voucher.id).balance;
+      if (!offline && r2(left) < voucher_amount) throw fail(409, 'The voucher was just used on another till — check it again');
+      vouchers.ledger(voucher, { kind: 'REDEEM', amount: -voucher_amount, transaction_id: txn.lastInsertRowid,
+        cashier_id: cashierId, shift_id: shift?.id ?? null });
     }
     if (credit_amount > 0) {
       // Another till may have just added to the same account: check again inside the transaction
@@ -347,6 +370,11 @@ router.post('/:id/void', (req, res) => {
                   visits=MAX(0,visits-1) WHERE id=?`).run(t.points_redeemed, t.points_earned, t.total_amount, t.customer_id);
       if (t.credit_amount > 0) credit.post(t.customer_id, { kind: 'VOID', amount: -t.credit_amount, transaction_id: t.id,
         note: reason.slice(0, 200), cashier_id: req.user.id, shift_id: t.shift_id });
+    }
+    if (t.voucher_id && t.voucher_amount > 0) {
+      const v = db.prepare('SELECT * FROM gift_vouchers WHERE id=?').get(t.voucher_id);
+      if (v) vouchers.ledger(v, { kind: 'VOID', amount: t.voucher_amount, transaction_id: t.id, cashier_id: req.user.id,
+        shift_id: t.shift_id, note: reason.slice(0, 200) });
     }
     db.prepare(`UPDATE transactions SET status='VOIDED', void_reason=?, voided_by=?, voided_at=CURRENT_TIMESTAMP
                 WHERE id=?`).run(reason, approvedBy, t.id);

@@ -29,9 +29,14 @@ export interface PriceLineInput {
   weighed?: boolean;
   pack?: boolean;
   discount_pct?: number;
+  tiers?: string | PriceTier[] | null;   // wholesale prices
 }
 
+export interface PriceTier { min_qty: number; price: number }
+
 export interface PricedLine {
+  unit_price: number;          // after any wholesale price
+  tier_min: number | null;     // the wholesale tier used (buy at least …)
   gross: number;
   promo_discount: number;
   promo_name: string | null;
@@ -65,6 +70,8 @@ export function isActive(promo: Promotion, now: Date): boolean;
 export function applyPromotions(lines: PriceLineInput[], promos: Promotion[], now: Date):
   { promo_discount: number; promo_name: string | null }[];
 export function price(input: { lines: PriceLineInput[]; promos?: Promotion[]; globalPct?: number; now?: Date }): PriceResult;
+export function parseTiers(t: unknown): PriceTier[];
+export function tierPrice(price: number, qty: number, tiers: unknown): { price: number; min_qty: number | null };
 export function parseScale(code: string, cfg?: ScaleSettings): ScaleLabel | null;
 export function scaleQty(parsed: ScaleLabel | null, unitPrice: number): number;
 export function samePlu(a: unknown, b: unknown): boolean;

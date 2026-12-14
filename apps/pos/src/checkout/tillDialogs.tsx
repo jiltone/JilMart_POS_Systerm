@@ -1,3 +1,4 @@
+import { barcodeSvg } from '../lib/barcode';
 // Till operations: returns & voids, closing the shift, till setup, sending
 // receipts, adding a product.
 import { useEffect, useState } from 'react';
@@ -25,7 +26,8 @@ export function DocDialog({ title, text, barcode, onDone }: { title: string; tex
         <button className="btn btn-secondary" onClick={() => printText(text, { barcode })}>🖨️ Print</button>
         <button className="btn btn-primary" onClick={onDone} autoFocus>Done</button>
       </>}>
-      <div className="receipt-paper"><pre>{text}</pre></div>
+      <div className="receipt-paper"><pre>{text}</pre>
+        {barcode && <div className="print-qr" dangerouslySetInnerHTML={{ __html: barcodeSvg(barcode) }} />}</div>
     </Modal>
   );
 }

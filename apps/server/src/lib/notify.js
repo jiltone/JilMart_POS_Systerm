@@ -83,6 +83,7 @@ function receiptMessage(txnId, { maxLen = Infinity } = {}) {
     if (t.card_amount > 0) paid.push(`Card ${money(t.card_amount)}`);
     if (t.mobile_amount > 0) paid.push(`Mobile ${money(t.mobile_amount)}`);
     if (t.credit_amount > 0) paid.push(`On account ${money(t.credit_amount)}`);
+    if (t.voucher_amount > 0) paid.push(`Gift voucher ${money(t.voucher_amount)}`);
     if (paid.length) foot.push(paid.join(' '));
   }
   if (t.credit_amount > 0 && t.credit_after != null) foot.push(`Account balance owed ${money(t.credit_after)}`);

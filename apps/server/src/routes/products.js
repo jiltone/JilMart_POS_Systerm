@@ -19,6 +19,22 @@ function extraFields(b) {
   return { is_weighed: b.is_weighed ? 1 : 0, plu, supplier_id: b.supplier_id ? Number(b.supplier_id) : null };
 }
 
+// Wholesale prices: [{min_qty, price}] — each cheaper than the normal price, quantities different
+function tiersField(b, retail) {
+  if (b.price_tiers == null || b.price_tiers === '') return null;
+  let list = b.price_tiers;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { throw { status: 400, error: 'Wholesale prices are not valid' }; } }
+  if (!Array.isArray(list)) throw { status: 400, error: 'Wholesale prices are not valid' };
+  const tiers = list.map(t => ({ min_qty: Number(t.min_qty), price: Math.round(Number(t.price) * 100) / 100 }));
+  for (const t of tiers) {
+    if (!(t.min_qty > 1)) throw { status: 400, error: 'A wholesale price needs a quantity of 2 or more' };
+    if (!(t.price > 0) || t.price >= Number(retail)) throw { status: 400, error: `The wholesale price for ${t.min_qty}+ must be below the normal price` };
+  }
+  if (new Set(tiers.map(t => t.min_qty)).size !== tiers.length) throw { status: 400, error: 'Two wholesale prices have the same quantity' };
+  tiers.sort((x, y) => x.min_qty - y.min_qty);
+  return tiers.length ? JSON.stringify(tiers.slice(0, 5)) : null;
+}
+
 function badNumbers(b) {
   for (const k of ['cost_price', 'retail_price', 'stock_quantity', 'low_stock_threshold']) {
     if (b[k] != null && (!Number.isFinite(Number(b[k])) || Number(b[k]) < 0)) return `${k.replace(/_/g, ' ')} must be 0 or more`;
@@ -132,12 +148,13 @@ router.post('/', requireRole('supervisor'), (req, res) => {
   const bad = badNumbers(req.body);
   if (bad) return res.status(400).json({ error: bad });
   const x = extraFields(req.body);
+  const tiers = tiersField(req.body, retail_price);
   try {
     const r = db.prepare(`INSERT INTO products
-      (barcode,name,category,cost_price,retail_price,stock_quantity,low_stock_threshold,unit,is_weighed,plu,supplier_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      (barcode,name,category,cost_price,retail_price,stock_quantity,low_stock_threshold,unit,is_weighed,plu,supplier_id,price_tiers,price_changed_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`
     ).run(barcode, name, category||'General', cost_price, retail_price,
-          stock_quantity||0, low_stock_threshold||10, unit||'pcs', x.is_weighed, x.plu, x.supplier_id);
+          stock_quantity||0, low_stock_threshold||10, unit||'pcs', x.is_weighed, x.plu, x.supplier_id, tiers);
     audit(req, 'PRODUCT_CREATE', 'product', r.lastInsertRowid, { barcode, name, retail_price, stock_quantity });
     emit('catalog', { id: r.lastInsertRowid });
     res.status(201).json(db.prepare('SELECT * FROM products WHERE id=?').get(r.lastInsertRowid));
@@ -154,15 +171,21 @@ router.put('/:id', requireRole('supervisor'), (req, res) => {
   const bad = badNumbers(req.body);
   if (bad) return res.status(400).json({ error: bad });
   const x = extraFields({ is_weighed: before.is_weighed, plu: before.plu, supplier_id: before.supplier_id, ...req.body });
+  const tiers = 'price_tiers' in req.body ? tiersField(req.body, retail_price) : before.price_tiers;
+  // A new price (or wholesale price) means the shelf label needs reprinting
+  const priceChanged = Number(before.retail_price) !== Number(retail_price) || (before.price_tiers || null) !== tiers;
   try {
     db.prepare(`UPDATE products SET
       name=?,category=?,cost_price=?,retail_price=?,stock_quantity=?,
-      low_stock_threshold=?,unit=?,is_weighed=?,plu=?,supplier_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`
+      low_stock_threshold=?,unit=?,is_weighed=?,plu=?,supplier_id=?,price_tiers=?,
+      price_changed_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE price_changed_at END,
+      updated_at=CURRENT_TIMESTAMP WHERE id=?`
     ).run(name, category, cost_price, retail_price, stock_quantity, low_stock_threshold, unit,
-          x.is_weighed, x.plu, x.supplier_id, req.params.id);
+          x.is_weighed, x.plu, x.supplier_id, tiers, priceChanged ? 1 : 0, req.params.id);
     const changes = {};
     for (const k of ['name', 'cost_price', 'retail_price', 'stock_quantity'])
       if (String(before[k]) !== String(req.body[k])) changes[k] = { from: before[k], to: req.body[k] };
+    if ((before.price_tiers || null) !== tiers) changes.price_tiers = { from: before.price_tiers, to: tiers };
     if (Object.keys(changes).length) audit(req, 'PRODUCT_UPDATE', 'product', before.id, changes);
     emit('catalog', { id: before.id });
     res.json(db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id));

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post } from '../api/client';
-import type { Customer, LedgerRow, PaymentExtra, PaymentMethod, Product, Transaction } from '../api/types';
+import type { Customer, GiftVoucher, LedgerRow, PaymentExtra, PaymentMethod, Product, Transaction } from '../api/types';
 import { Modal } from '../components/Modal';
 import { money, timeText } from '../lib/format';
 import { qrSvg } from '../lib/qr';
-import { paymentSlipText, receiptText, receiptUrl } from '../lib/receipt';
+import { paymentSlipText, receiptText, receiptUrl, voucherText } from '../lib/receipt';
 import { LankaQR, Pricing } from '../lib/shared';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
-import { toast } from '../store/ui';
+import { toast, withApproval } from '../store/ui';
 import { readScale, scaleConfigured } from '../lib/printer';
 import { displaySend, printReceipt, sendCartToDisplay } from './actions';
 
@@ -127,13 +127,29 @@ export function CustomerDialog({ onClose }: { onClose(): void }) {
 // ── Payment (cash / card / mobile+LankaQR / split) ───────────────────────────
 const TITLE: Record<PaymentMethod, string> = { CASH: '💵 Cash payment', CARD: '💳 Card payment', MOBILE: '📱 Mobile / LankaQR', SPLIT: '⚡ Split payment', CREDIT: '📒 On account' };
 
-export function PaymentDialog({ method, total, onPay, onClose }: {
-  method: PaymentMethod; total: number; onPay(extra: PaymentExtra): Promise<void>; onClose(): void;
+export function PaymentDialog({ method, total, onPay, onClose, voucherCode = '' }: {
+  method: PaymentMethod; total: number; onPay(extra: PaymentExtra): Promise<void>; onClose(): void; voucherCode?: string;
 }) {
   const st = usePos(s => s.settings);
   const customer = useCart(s => s.customer);
   const [busy, setBusy] = useState(false);
   const [onAccount, setOnAccount] = useState('');
+  const [vCode, setVCode] = useState(voucherCode);
+  const [voucher, setVoucher] = useState<GiftVoucher | null>(null);
+  const [vUse, setVUse] = useState('');
+  const [vMsg, setVMsg] = useState('');
+  const checkVoucher = async (code = vCode) => {
+    const c = code.trim();
+    if (!c) return;
+    setVMsg('Checking…'); setVoucher(null);
+    try {
+      const v = await get<GiftVoucher>('/api/vouchers/check/' + encodeURIComponent(c));
+      if (!v.usable) { setVMsg('❌ ' + v.reason); return; }
+      setVoucher(v); setVMsg('');
+      setVUse(String(Math.min(v.balance, total)));
+    } catch (e) { setVMsg('❌ ' + (e as Error).message); }
+  };
+  useEffect(() => { if (voucherCode) void checkVoucher(voucherCode); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [cash, setCash] = useState('');
   const [card, setCard] = useState('');
   const [mobile, setMobile] = useState('');
@@ -151,7 +167,8 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
 
   const tendered = Number(cash) || 0;
   const cardN = Number(card) || 0, mobileN = Number(mobile) || 0, creditN = Number(onAccount) || 0;
-  const splitCashPart = Pricing.r2(total - cardN - mobileN - creditN);
+  const voucherN = voucher ? Pricing.r2(Number(vUse) || 0) : 0;
+  const splitCashPart = Pricing.r2(total - cardN - mobileN - creditN - voucherN);
   const limit = customer?.credit_limit ?? 0, owes = customer?.credit_balance ?? 0;
   const canCredit = !!customer && limit > 0;
   const creditNow = method === 'CREDIT' ? total : creditN;
@@ -162,8 +179,9 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
   if (method === 'CARD' && last4 && !/^\d{4}$/.test(last4)) problem = 'Card last 4 must be 4 digits';
   if (method === 'CREDIT' && !canCredit) problem = customer ? `${customer.name} has no credit limit (set one in Customers)` : 'Add the customer first';
   if (method === 'SPLIT' && creditN > 0 && !canCredit) problem = 'This customer can\'t buy on account';
+  if (method === 'SPLIT' && voucher && voucherN > voucher.balance) problem = `The voucher only has ${money(voucher.balance)}`;
   if (method === 'SPLIT' && !problem) {
-    if (Pricing.r2(cardN + mobileN + creditN) > total) problem = 'Card + mobile + on account is more than the total';
+    if (Pricing.r2(cardN + mobileN + creditN + voucherN) > total) problem = 'The payments add up to more than the total';
     else if (tendered < splitCashPart) problem = `Cash must cover ${money(splitCashPart)}`;
   }
 
@@ -175,7 +193,8 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
       : method === 'CARD' ? { payment_ref: ref.trim(), card_last4: last4.trim() }
       : method === 'MOBILE' ? { payment_ref: ref.trim() }
       : method === 'CREDIT' ? {}
-      : { cash_given: tendered, card_amount: cardN, mobile_amount: mobileN, credit_amount: creditN };
+      : { cash_given: tendered, card_amount: cardN, mobile_amount: mobileN, credit_amount: creditN,
+          ...(voucher && voucherN > 0 ? { voucher_code: voucher.code, voucher_amount: voucherN } : {}) };
     try { await onPay(extra); } finally { setBusy(false); }
   };
   const cancel = () => { onClose(); if (qr) sendCartToDisplay(); };
@@ -236,6 +255,15 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
       </>)}
 
       {method === 'SPLIT' && (<>
+        <div className="voucher-box">
+          <label className="field grow"><span>🎁 Gift voucher (scan or type the code)</span>
+            <input value={vCode} onChange={e => { setVCode(e.target.value); setVoucher(null); setVMsg(''); }} inputMode="numeric"
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void checkVoucher(); } }} aria-label="Gift voucher code" /></label>
+          <button className="btn btn-secondary" onClick={() => void checkVoucher()} disabled={!vCode.trim()}>Check</button>
+        </div>
+        {vMsg && <p className="small">{vMsg}</p>}
+        {voucher && <label className="field"><span>Use from the voucher (it has {money(voucher.balance)})</span>
+          <input type="number" min="0" step="0.01" value={vUse} onChange={e => setVUse(e.target.value)} aria-label="Voucher amount" /></label>}
         {canCredit && <label className="field"><span>On account ({customer!.name}, owes {money(owes)}, limit {money(limit)})</span>
           <input type="number" min="0" step="0.01" value={onAccount} onChange={e => setOnAccount(e.target.value)} aria-label="On account amount" /></label>}
         <label className="field"><span>Card amount</span><input ref={first} type="number" min="0" step="0.01" value={card} onChange={e => setCard(e.target.value)} /></label>
@@ -245,7 +273,7 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
         {tendered > splitCashPart && splitCashPart >= 0 && <div className="change"><span>Change</span><strong>{money(tendered - splitCashPart)}</strong></div>}
       </>)}
 
-      {problem && (cash || card || mobile || last4 || onAccount || method === 'CREDIT') && <p className="error-text">{problem}</p>}
+      {problem && (cash || card || mobile || last4 || onAccount || voucher || method === 'CREDIT') && <p className="error-text">{problem}</p>}
     </Modal>
   );
 }
@@ -361,6 +389,51 @@ export function ReceivePaymentDialog({ customer, onClose, onDone }: {
         <input value={ref} maxLength={40} onChange={e => setRef(e.target.value)} /></label>}
       {n > 0 && n <= owes && <div className="change"><span>Still owed after this</span><strong>{money(owes - n)}</strong></div>}
       {problem && amt && <p className="error-text">{problem}</p>}
+    </Modal>
+  );
+}
+
+// ── Sell a gift voucher ──────────────────────────────────────────────────────
+export function SellVoucherDialog({ onClose, onDone }: { onClose(): void; onDone(doc: { title: string; text: string; barcode: string }): void }) {
+  const st = usePos(s => s.settings);
+  const [amt, setAmt] = useState('');
+  const [method, setMethod] = useState<'CASH' | 'CARD' | 'MOBILE' | 'FREE'>('CASH');
+  const [to, setTo] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const n = Pricing.r2(Number(amt) || 0);
+  const save = async () => {
+    if (!(n >= 1)) { toast('Enter the voucher value', 'warning'); return; }
+    if (method === 'FREE' && !note.trim()) { toast('Enter why it is free', 'warning'); return; }
+    setBusy(true);
+    try {
+      const v = await withApproval('A free gift voucher needs a supervisor.', a =>
+        post<GiftVoucher>('/api/vouchers', { amount: n, method, issued_to: to.trim(), note: note.trim(), ...a }));
+      if (v) { toast(`Gift voucher ${money(v.initial_value)} made`); onDone({ title: '🎁 Gift voucher', text: voucherText(v, st), barcode: v.code }); }
+    } catch (e) {
+      if (e instanceof ApiError && e.needsShift) await usePos.getState().loadShift();
+      toast((e as Error).message, 'error', 5000);
+    } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="🎁 Sell a gift voucher" size="sm" onClose={onClose}
+      footer={<>
+        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary btn-lg" onClick={save} disabled={busy}>{busy ? 'Saving…' : `✔ ${method === 'FREE' ? 'Give' : 'Sell'} voucher`}</button>
+      </>}>
+      <div className="presets">
+        {[500, 1000, 2000, 5000].map(v => <button key={v} className={n === v ? 'on' : ''} onClick={() => setAmt(String(v))}>{money(v)}</button>)}
+      </div>
+      <label className="field"><span>Voucher value</span>
+        <input className="big-input" type="number" min="1" step="1" autoFocus value={amt} onChange={e => setAmt(e.target.value)} /></label>
+      <div className="presets">
+        {(['CASH', 'CARD', 'MOBILE', 'FREE'] as const).map(m => <button key={m} className={method === m ? 'on' : ''} onClick={() => setMethod(m)}>
+          {{ CASH: '💵 Cash', CARD: '💳 Card', MOBILE: '📱 Mobile', FREE: '🎉 Free' }[m]}</button>)}
+      </div>
+      <label className="field"><span>For (name on the voucher, optional)</span><input value={to} maxLength={80} onChange={e => setTo(e.target.value)} /></label>
+      {method === 'FREE' && <label className="field"><span>Why it is free (needs a supervisor)</span>
+        <input value={note} maxLength={200} onChange={e => setNote(e.target.value)} placeholder="e.g. Avurudu raffle prize" /></label>}
+      <p className="muted small">Valid for {st.voucher_valid_days || 365} days. It prints with a barcode the till can scan.</p>
     </Modal>
   );
 }

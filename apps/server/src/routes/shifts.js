@@ -17,6 +17,7 @@ function summarize(shift) {
       COALESCE(SUM(CASE WHEN card_amount>0 THEN 1 ELSE 0 END),0)   as card_count,
       COALESCE(SUM(CASE WHEN mobile_amount>0 THEN 1 ELSE 0 END),0) as mobile_count,
       COALESCE(SUM(credit_amount),0)           as credit_sales,
+      COALESCE(SUM(voucher_amount),0)          as voucher_sales,
       COALESCE(SUM(CASE WHEN credit_amount>0 THEN 1 ELSE 0 END),0) as credit_count
     FROM transactions WHERE shift_id=? AND status!='VOIDED'`).get(shift.id);
   const v = db.prepare(`SELECT COUNT(*) as count, COALESCE(SUM(total_amount),0) as total
@@ -28,10 +29,14 @@ function summarize(shift) {
   const pay = db.prepare(`SELECT method, COUNT(*) as count, -SUM(amount) as total FROM credit_ledger
     WHERE shift_id=? AND kind='PAYMENT' GROUP BY method`).all(shift.id);
   const payOf = m => pay.filter(p => p.method === m).reduce((t, p) => t + p.total, 0);
+  // Gift vouchers sold during this shift (money held for the customer, not a sale)
+  const vs = db.prepare(`SELECT method, COUNT(*) as count, SUM(amount) as total FROM voucher_ledger
+    WHERE shift_id=? AND kind='ISSUE' GROUP BY method`).all(shift.id);
+  const vsOf = m => vs.filter(v => v.method === m).reduce((t, v) => t + v.total, 0);
 
   const refundTotal = refunds.reduce((t, r) => t + r.total, 0);
   const cashRefunds = refunds.filter(r => r.method === 'CASH').reduce((t, r) => t + r.total, 0);
-  const expected    = r2(shift.opening_float + s.cash_sales - cashRefunds + payOf('CASH'));
+  const expected    = r2(shift.opening_float + s.cash_sales - cashRefunds + payOf('CASH') + vsOf('CASH'));
 
   return {
     sales_count:   s.sales_count,
@@ -46,6 +51,9 @@ function summarize(shift) {
     mobile_count:  s.mobile_count,
     credit_sales:  r2(s.credit_sales),
     credit_count:  s.credit_count,
+    voucher_sales: r2(s.voucher_sales),
+    vouchers_sold: { count: vs.reduce((t, v) => t + v.count, 0), total: r2(vs.reduce((t, v) => t + v.total, 0)),
+                     cash: r2(vsOf('CASH')), card: r2(vsOf('CARD')), mobile: r2(vsOf('MOBILE')), free: r2(vsOf('FREE')) },
     credit_payments: { count: pay.reduce((t, p) => t + p.count, 0), total: r2(pay.reduce((t, p) => t + p.total, 0)),
                        cash: r2(payOf('CASH')), card: r2(payOf('CARD')), mobile: r2(payOf('MOBILE')) },
     voids:         { count: v.count, total: r2(v.total) },
