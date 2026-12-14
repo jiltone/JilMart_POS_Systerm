@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post } from '../api/client';
-import type { Customer, PaymentExtra, PaymentMethod, Product, Transaction } from '../api/types';
+import type { Customer, LedgerRow, PaymentExtra, PaymentMethod, Product, Transaction } from '../api/types';
 import { Modal } from '../components/Modal';
 import { money, timeText } from '../lib/format';
 import { qrSvg } from '../lib/qr';
-import { receiptText, receiptUrl } from '../lib/receipt';
+import { paymentSlipText, receiptText, receiptUrl } from '../lib/receipt';
 import { LankaQR, Pricing } from '../lib/shared';
 import { useCart } from '../store/cart';
 import { usePos } from '../store/pos';
@@ -125,13 +125,15 @@ export function CustomerDialog({ onClose }: { onClose(): void }) {
 }
 
 // ── Payment (cash / card / mobile+LankaQR / split) ───────────────────────────
-const TITLE: Record<PaymentMethod, string> = { CASH: '💵 Cash payment', CARD: '💳 Card payment', MOBILE: '📱 Mobile / LankaQR', SPLIT: '⚡ Split payment' };
+const TITLE: Record<PaymentMethod, string> = { CASH: '💵 Cash payment', CARD: '💳 Card payment', MOBILE: '📱 Mobile / LankaQR', SPLIT: '⚡ Split payment', CREDIT: '📒 On account' };
 
 export function PaymentDialog({ method, total, onPay, onClose }: {
   method: PaymentMethod; total: number; onPay(extra: PaymentExtra): Promise<void>; onClose(): void;
 }) {
   const st = usePos(s => s.settings);
+  const customer = useCart(s => s.customer);
   const [busy, setBusy] = useState(false);
+  const [onAccount, setOnAccount] = useState('');
   const [cash, setCash] = useState('');
   const [card, setCard] = useState('');
   const [mobile, setMobile] = useState('');
@@ -148,14 +150,20 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
   useEffect(() => { first.current?.focus(); }, []);
 
   const tendered = Number(cash) || 0;
-  const cardN = Number(card) || 0, mobileN = Number(mobile) || 0;
-  const splitCashPart = Pricing.r2(total - cardN - mobileN);
+  const cardN = Number(card) || 0, mobileN = Number(mobile) || 0, creditN = Number(onAccount) || 0;
+  const splitCashPart = Pricing.r2(total - cardN - mobileN - creditN);
+  const limit = customer?.credit_limit ?? 0, owes = customer?.credit_balance ?? 0;
+  const canCredit = !!customer && limit > 0;
+  const creditNow = method === 'CREDIT' ? total : creditN;
+  const owesAfter = Pricing.r2(owes + creditNow);
 
   let problem = '';
   if (method === 'CASH' && tendered < total) problem = 'Cash given is less than the total';
   if (method === 'CARD' && last4 && !/^\d{4}$/.test(last4)) problem = 'Card last 4 must be 4 digits';
-  if (method === 'SPLIT') {
-    if (cardN + mobileN > total) problem = 'Card + mobile is more than the total';
+  if (method === 'CREDIT' && !canCredit) problem = customer ? `${customer.name} has no credit limit (set one in Customers)` : 'Add the customer first';
+  if (method === 'SPLIT' && creditN > 0 && !canCredit) problem = 'This customer can\'t buy on account';
+  if (method === 'SPLIT' && !problem) {
+    if (Pricing.r2(cardN + mobileN + creditN) > total) problem = 'Card + mobile + on account is more than the total';
     else if (tendered < splitCashPart) problem = `Cash must cover ${money(splitCashPart)}`;
   }
 
@@ -166,7 +174,8 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
       method === 'CASH' ? { cash_given: tendered }
       : method === 'CARD' ? { payment_ref: ref.trim(), card_last4: last4.trim() }
       : method === 'MOBILE' ? { payment_ref: ref.trim() }
-      : { cash_given: tendered, card_amount: cardN, mobile_amount: mobileN };
+      : method === 'CREDIT' ? {}
+      : { cash_given: tendered, card_amount: cardN, mobile_amount: mobileN, credit_amount: creditN };
     try { await onPay(extra); } finally { setBusy(false); }
   };
   const cancel = () => { onClose(); if (qr) sendCartToDisplay(); };
@@ -215,7 +224,20 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
           <input ref={first} value={ref} maxLength={40} onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void confirm(); }} /></label>
       </>)}
 
+      {method === 'CREDIT' && customer && (<>
+        <div className="credit-box">
+          <div><span>Customer</span><strong>{customer.name}</strong></div>
+          <div><span>Owes now</span><strong>{money(owes)}</strong></div>
+          <div><span>Owes after this bill</span><strong>{money(owesAfter)}</strong></div>
+          <div><span>Credit limit</span><strong>{limit > 0 ? money(limit) : 'none'}</strong></div>
+        </div>
+        {limit > 0 && owesAfter > limit && <p className="note warn">This goes {money(owesAfter - limit)} over the limit — a supervisor will need to approve.</p>}
+        <p className="muted small">The customer takes the goods now and pays later. The bill is added to their account.</p>
+      </>)}
+
       {method === 'SPLIT' && (<>
+        {canCredit && <label className="field"><span>On account ({customer!.name}, owes {money(owes)}, limit {money(limit)})</span>
+          <input type="number" min="0" step="0.01" value={onAccount} onChange={e => setOnAccount(e.target.value)} aria-label="On account amount" /></label>}
         <label className="field"><span>Card amount</span><input ref={first} type="number" min="0" step="0.01" value={card} onChange={e => setCard(e.target.value)} /></label>
         <label className="field"><span>Mobile amount</span><input type="number" min="0" step="0.01" value={mobile} onChange={e => setMobile(e.target.value)} /></label>
         <label className="field"><span>Cash received (must cover {money(Math.max(0, splitCashPart))})</span>
@@ -223,7 +245,7 @@ export function PaymentDialog({ method, total, onPay, onClose }: {
         {tendered > splitCashPart && splitCashPart >= 0 && <div className="change"><span>Change</span><strong>{money(tendered - splitCashPart)}</strong></div>}
       </>)}
 
-      {problem && (cash || card || mobile || last4) && <p className="error-text">{problem}</p>}
+      {problem && (cash || card || mobile || last4 || onAccount || method === 'CREDIT') && <p className="error-text">{problem}</p>}
     </Modal>
   );
 }
@@ -290,6 +312,55 @@ export function RecallDialog({ onClose }: { onClose(): void }) {
           <button className="btn btn-secondary btn-sm" onClick={() => drop(h.id)} aria-label="Delete parked cart">🗑</button>
         </div>
       ))}
+    </Modal>
+  );
+}
+
+// ── Customer pays off their credit account ──────────────────────────────────
+export function ReceivePaymentDialog({ customer, onClose, onDone }: {
+  customer: Customer; onClose(): void; onDone(slip: { title: string; text: string }): void;
+}) {
+  const st = usePos(s => s.settings);
+  const owes = customer.credit_balance ?? 0;
+  const [amt, setAmt] = useState(owes.toFixed(2));
+  const [method, setMethod] = useState<'CASH' | 'CARD' | 'MOBILE'>('CASH');
+  const [ref, setRef] = useState('');
+  const [busy, setBusy] = useState(false);
+  const n = Pricing.r2(Number(amt) || 0);
+  const problem = !(n > 0) ? 'Enter the amount paid' : n > owes ? `${customer.name} only owes ${money(owes)}` : '';
+
+  const save = async () => {
+    if (problem || busy) { if (problem) toast(problem, 'warning'); return; }
+    setBusy(true);
+    try {
+      const r = await post<{ payment: LedgerRow; customer: Customer }>(`/api/customers/${customer.id}/payments`, { amount: n, method, reference: ref.trim() });
+      if (useCart.getState().customer?.id === customer.id) useCart.getState().setCustomer(r.customer);
+      toast(`Payment of ${money(n)} received`);
+      onDone({ title: '📒 Account payment', text: paymentSlipText(r.payment, r.customer, st) });
+    } catch (e) {
+      if (e instanceof ApiError && e.needsShift) await usePos.getState().loadShift();
+      toast((e as Error).message, 'error', 5000);
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title={`📒 Payment from ${customer.name}`} size="sm" onClose={onClose}
+      footer={<>
+        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary btn-lg" onClick={save} disabled={busy || !!problem}>{busy ? 'Saving…' : '✔ Receive payment'}</button>
+      </>}>
+      <div className="due"><span>Owes now</span><strong>{money(owes)}</strong></div>
+      <label className="field"><span>Amount paid</span>
+        <input className="big-input" type="number" min="0" step="0.01" autoFocus value={amt} onChange={e => setAmt(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void save(); }} /></label>
+      <div className="presets">
+        {(['CASH', 'CARD', 'MOBILE'] as const).map(m => <button key={m} className={method === m ? 'on' : ''} onClick={() => setMethod(m)}>
+          {{ CASH: '💵 Cash', CARD: '💳 Card', MOBILE: '📱 Mobile' }[m]}</button>)}
+      </div>
+      {method !== 'CASH' && <label className="field"><span>Reference (optional)</span>
+        <input value={ref} maxLength={40} onChange={e => setRef(e.target.value)} /></label>}
+      {n > 0 && n <= owes && <div className="change"><span>Still owed after this</span><strong>{money(owes - n)}</strong></div>}
+      {problem && amt && <p className="error-text">{problem}</p>}
     </Modal>
   );
 }

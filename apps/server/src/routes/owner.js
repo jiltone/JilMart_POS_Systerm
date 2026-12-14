@@ -71,6 +71,7 @@ router.get('/summary', (req, res) => {
       cash_variances: db.prepare(`SELECT c.name as cashier, s.variance, s.closed_at FROM shifts s JOIN cashiers c ON c.id=s.cashier_id
                                   WHERE s.status='CLOSED' AND DATE(s.closed_at,'localtime')=? AND ABS(s.variance)>=0.01`).all(today),
       cloud_backup: require('../lib/cloudBackup').status(),
+      credit: require('../lib/credit').overview(),
       sms_failed: db.prepare(`SELECT COUNT(*) as n FROM message_log WHERE status='failed' AND ${L}=?`).get(today).n,
     },
     ai: { enabled: ai.enabled(), configured: ai.configured() },

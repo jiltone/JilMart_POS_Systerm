@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../api/types';
-import { receiptText, receiptUrl, refundText, zReportText } from './receipt';
+import { paymentSlipText, receiptText, receiptUrl, refundText, zReportText } from './receipt';
 
 const txn: Transaction = {
   id: 9, receipt_number: 'RCP-20261212-0001', created_at: '2026-12-12 06:30:00', cashier_name: 'Mary', status: 'COMPLETED',
@@ -53,18 +53,55 @@ describe('refund slip and Z-report', () => {
     expect(t).toContain('Customer sign');
   });
 
-  it('Z-report says whether the drawer is short, over or balanced', () => {
-    const base = {
+  const base = {
       id: 4, cashier_id: 2, cashier_name: 'Mary', status: 'CLOSED' as const, opening_float: 1000, notes: '',
       opened_at: '2026-12-12 03:00:00', closed_at: '2026-12-12 12:00:00',
       summary: { sales_count: 3, gross_sales: 900, discounts: 0, tax: 0, net_sales: 800, cash_sales: 500, card_sales: 400,
         mobile_sales: 0, card_count: 2, mobile_count: 0, voids: { count: 0, total: 0 }, refunds: [{ method: 'CASH', count: 1, total: 100 }],
         refund_total: 100, cash_refunds: 100, opening_float: 1000, expected_cash: 1400, counted_cash: 1380, variance: -20 },
     };
+
+  it('Z-report says whether the drawer is short, over or balanced', () => {
     const short = zReportText(base, { printer_width: '48' });
     expect(short).toMatch(/SHORT by:\s+20\.00/);
     expect(short).toContain('Card (2 slips):');
     expect(zReportText({ ...base, summary: { ...base.summary, variance: 0 } }, {})).toContain('BALANCED');
     expect(zReportText({ ...base, summary: { ...base.summary, variance: 5 } }, {})).toMatch(/OVER by:\s+5\.00/);
+  });
+
+  it('shows on-account sales and account payments, and counts cash payments in the drawer', () => {
+    for (const w of ['48', '32']) {
+      const z = zReportText({ ...base, summary: { ...base.summary, credit_sales: 750, credit_count: 3,
+        credit_payments: { count: 2, total: 600, cash: 400, card: 200, mobile: 0 } } }, { printer_width: w });
+      expect(z).toMatch(/Account \(3\):\s+750\.00/);
+      expect(z).toContain('ACCOUNT PAYMENTS (2)');
+      expect(z).toMatch(/\+ Acct paid:\s+400\.00/);
+      expect(Math.max(...z.split('\n').map(l => l.length))).toBeLessThanOrEqual(Number(w));
+    }
+  });
+});
+
+describe('credit accounts on paper', () => {
+  it('an on-account bill says so and shows what the customer now owes', () => {
+    const t = receiptText({ ...txn, payment_method: 'CREDIT', cash_given: 0, change_given: 0, credit_amount: 270, credit_balance_after: 1520 },
+      { printer_width: '32', loyalty_enabled: '0' });
+    expect(t).toContain('Payment : ON ACCOUNT');
+    expect(t).toMatch(/Balance owed:\s+1,520\.00/);
+    expect(Math.max(...t.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
+  });
+
+  it('a split bill shows the part put on account', () => {
+    const t = receiptText({ ...txn, payment_method: 'SPLIT', cash_given: 100, change_given: 0, credit_amount: 170, credit_balance_after: 170 }, {});
+    expect(t).toMatch(/On account:\s+170\.00/);
+  });
+
+  it('prints a payment slip with the balance still owed', () => {
+    const slip = paymentSlipText({ id: 42, kind: 'PAYMENT', amount: -500, balance_after: 1020, method: 'CASH', reference: null, note: null,
+      transaction_id: null, cashier_name: 'Mary', created_at: '2026-12-13 05:00:00' }, { id: 1, name: 'Kamala Silva', phone: '0719876543', points: 0 },
+      { store_name: 'JilMart', printer_width: '32' });
+    expect(slip).toContain('PAY-42');
+    expect(slip).toMatch(/Paid \(Cash\):\s+500\.00/);
+    expect(slip).toMatch(/Still owed:\s+1,020\.00/);
+    expect(Math.max(...slip.split('\n').map(l => l.length))).toBeLessThanOrEqual(32);
   });
 });

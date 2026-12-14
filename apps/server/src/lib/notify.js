@@ -51,7 +51,9 @@ const qtyText = n => String(Math.round(Number(n) * 1000) / 1000);
 // so the total and the receipt link always fit.
 function receiptMessage(txnId, { maxLen = Infinity } = {}) {
   const c = cfg();
-  const t = db.prepare(`SELECT t.*, cu.name as customer_name, cu.points as customer_points FROM transactions t
+  const t = db.prepare(`SELECT t.*, cu.name as customer_name, cu.points as customer_points,
+                        (SELECT balance_after FROM credit_ledger WHERE transaction_id=t.id AND kind='SALE' ORDER BY id LIMIT 1) as credit_after
+                        FROM transactions t
                         LEFT JOIN customers cu ON cu.id=t.customer_id WHERE t.id=?`).get(txnId);
   if (!t) return null;
   const items = db.prepare(`SELECT ti.quantity, ti.price_at_sale, ti.pack_id, COALESCE(ti.description,p.name) as name,
@@ -74,13 +76,16 @@ function receiptMessage(txnId, { maxLen = Infinity } = {}) {
   if (t.payment_method === 'CASH') foot.push(`Cash ${money(t.cash_given)} Change ${money(t.change_given)}`);
   else if (t.payment_method === 'CARD') foot.push('Paid by card');
   else if (t.payment_method === 'MOBILE') foot.push('Paid by mobile/QR');
+  else if (t.payment_method === 'CREDIT') foot.push('On your account');
   else {
     const paid = [];
     if (t.cash_given - t.change_given > 0) paid.push(`Cash ${money(t.cash_given - t.change_given)}`);
     if (t.card_amount > 0) paid.push(`Card ${money(t.card_amount)}`);
     if (t.mobile_amount > 0) paid.push(`Mobile ${money(t.mobile_amount)}`);
+    if (t.credit_amount > 0) paid.push(`On account ${money(t.credit_amount)}`);
     if (paid.length) foot.push(paid.join(' '));
   }
+  if (t.credit_amount > 0 && t.credit_after != null) foot.push(`Account balance owed ${money(t.credit_after)}`);
   if (t.customer_id && c.loyalty_enabled !== '0') foot.push(`Points +${t.points_earned || 0}, balance ${t.customer_points}`);
   const url = receiptUrl(t.id, c);
   if (url) foot.push(`Receipt: ${url}`);

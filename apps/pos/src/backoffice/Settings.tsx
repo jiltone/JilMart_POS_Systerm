@@ -396,7 +396,7 @@ const AUDIT: Record<string, string> = {
   CASHIER_UPDATE: '👤 User changed', SETTINGS_UPDATE: '⚙️ Settings changed', QUICK_KEYS_UPDATE: '⚡ Quick keys changed', BACKUP: '💾 Backup', CLOUD_DOWNLOAD: '☁️ Cloud backup downloaded',
   AI_BRIEFING: '✨ AI briefing', BATCH_WRITE_OFF: '🗑️ Batch written off', CUSTOMER_CREATE: '👥 Customer added', CUSTOMER_UPDATE: '👥 Customer changed',
   DRAWER_OPEN: '💵 Drawer opened (no sale)', OFFLINE_SALE_SYNCED: '📴 Offline sale uploaded', PACK_CREATE: '📦 Pack barcode added',
-  PACK_DELETE: '📦 Pack barcode removed', POINTS_ADJUST: '⭐ Points changed', PO_CANCELLED: '🚚 Order cancelled', PO_CREATE: '🚚 Order created',
+  PACK_DELETE: '📦 Pack barcode removed', POINTS_ADJUST: '⭐ Points changed', CREDIT_PAYMENT: '📒 Account payment', CREDIT_ADJUST: '📒 Account adjusted', CREDIT_LIMIT: '📒 Credit limit changed', CREDIT_OVER_LIMIT: '📒 Over credit limit (approved)', CREDIT_REMINDER: '📒 Reminder SMS sent', PO_CANCELLED: '🚚 Order cancelled', PO_CREATE: '🚚 Order created',
   PO_ORDERED: '🚚 Order sent', PO_RECEIVED: '🚚 Goods received', PROMO_CREATE: '🏷️ Promotion added', PROMO_DELETE: '🏷️ Promotion deleted',
   PROMO_UPDATE: '🏷️ Promotion changed', RECEIPT_WHATSAPP: '📱 Receipt sent', SUPPLIER_CREATE: '🏭 Supplier added', SUPPLIER_UPDATE: '🏭 Supplier changed',
 };

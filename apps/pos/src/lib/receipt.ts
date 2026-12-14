@@ -1,6 +1,6 @@
 // Receipt text in fixed-width columns: the same layout the thermal printers
 // use (Settings → Receipt → printer width: 48 for 80mm paper, 32 for 58mm).
-import type { ClosedShift, Refund, Settings, Transaction } from '../api/types';
+import type { ClosedShift, Customer, LedgerRow, Refund, Settings, Transaction } from '../api/types';
 import { amount, dateText, timeText } from './format';
 
 // Column helpers shared by receipts, refund slips and Z-reports
@@ -53,6 +53,8 @@ export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): str
     // On narrow paper the phone goes on its own line so nothing wraps
     if (who.length <= W) customer.push(line, who);
     else customer.push(line, `Customer: ${txn.customer.name}`.slice(0, W), `          ${masked}`.slice(0, W));
+    if ((txn.credit_amount ?? 0) > 0 && txn.credit_balance_after != null)
+      customer.push(row('Balance owed:', amount(txn.credit_balance_after)));
     if (st.loyalty_enabled !== '0') {
       if (txn.points_earned > 0) customer.push(row('Points earned:', String(txn.points_earned)));
       customer.push(row('Points balance:', String(txn.customer.points)));
@@ -80,7 +82,8 @@ export function receiptText(txn: Transaction, st: Settings, copyLabel = ''): str
     row('TOTAL (LKR):', amount(txn.total_amount)),
     txn.tax_amount > 0 ? row(`  incl. VAT ${rate}%:`, amount(txn.tax_amount)) : null,
     dline,
-    `Payment : ${txn.payment_method}`,
+    `Payment : ${txn.payment_method === 'CREDIT' ? 'ON ACCOUNT' : txn.payment_method}`,
+    txn.payment_method === 'SPLIT' && (txn.credit_amount ?? 0) > 0 ? row('On account:', amount(txn.credit_amount!)) : null,
     txn.payment_method === 'SPLIT' && txn.card_amount > 0 ? row('Card:', amount(txn.card_amount)) : null,
     txn.payment_method === 'SPLIT' && txn.mobile_amount > 0 ? row('Mobile:', amount(txn.mobile_amount)) : null,
     txn.cash_given > 0 ? row('Cash:', amount(txn.cash_given)) : null,
@@ -148,10 +151,17 @@ export function zReportText(shift: ClosedShift, st: Settings): string {
     row('  Cash:', amount(s.cash_sales)),
     row(`  Card${s.card_count != null ? ` (${s.card_count} slips)` : ''}:`, amount(s.card_sales)),
     row(`  Mobile${s.mobile_count != null ? ` (${s.mobile_count})` : ''}:`, amount(s.mobile_sales)),
+    s.credit_sales ? row(`  Account (${s.credit_count ?? 0}):`, amount(s.credit_sales)) : null,
+    s.credit_payments?.count ? line : null,
+    s.credit_payments?.count ? `ACCOUNT PAYMENTS (${s.credit_payments.count})` : null,
+    s.credit_payments?.cash ? row('  Cash:', amount(s.credit_payments.cash)) : null,
+    s.credit_payments?.card ? row('  Card:', amount(s.credit_payments.card)) : null,
+    s.credit_payments?.mobile ? row('  Mobile:', amount(s.credit_payments.mobile)) : null,
     line,
     'CASH DRAWER',
     row('  Opening float:', amount(s.opening_float)),
     row('  + Cash sales:', amount(s.cash_sales)),
+    s.credit_payments?.cash ? row('  + Acct paid:', amount(s.credit_payments.cash)) : null,
     row('  - Cash refunds:', amount(s.cash_refunds)),
     row('  Expected cash:', amount(s.expected_cash)),
     row('  Counted cash:', amount(s.counted_cash ?? 0)),
@@ -160,5 +170,24 @@ export function zReportText(shift: ClosedShift, st: Settings): string {
     dline,
     shift.notes ? 'Notes: ' + shift.notes : null,
     '', signLine('Cashier sign: ', W), '', signLine('Supervisor sign: ', W),
+  ].filter((l): l is string => l !== null).join('\n');
+}
+
+// Slip for a customer paying off their credit account
+export function paymentSlipText(p: LedgerRow, c: Customer, st: Settings): string {
+  const { W, center, row, line, dline, header } = layout(st);
+  const how = { CASH: 'Cash', CARD: 'Card', MOBILE: 'Mobile' }[p.method || 'CASH'];
+  return [
+    header.join('\n'), dline, center('ACCOUNT PAYMENT RECEIVED'), dline,
+    `Payment : PAY-${p.id}`,
+    ...when(p.created_at, W),
+    `Cashier : ${p.cashier_name ?? ''}`,
+    `Customer: ${c.name}`.slice(0, W),
+    line,
+    row(`Paid (${how}):`, amount(-p.amount)),
+    p.reference ? `Ref     : ${p.reference}` : null,
+    row('Still owed:', amount(p.balance_after)),
+    dline,
+    center('Thank you!'),
   ].filter((l): l is string => l !== null).join('\n');
 }

@@ -15,10 +15,11 @@ interface Props {
   onPay(method: PaymentMethod): void;
   onWeigh(p: Product): void;
   onCustomer(): void;
+  onReceive(): void;
   onCustomItem(name: string, price: number): void;
 }
 
-export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ totals, onPay, onWeigh, onCustomer, onCustomItem }, ref) {
+export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ totals, onPay, onWeigh, onCustomer, onReceive, onCustomItem }, ref) {
   const { discountPct, customer, usePoints } = useCart();
   const { setDiscount, setCustomer, setUsePoints } = useCart.getState();
   const { settings, quickKeys, online } = usePos();
@@ -87,6 +88,8 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
   const minRedeem = Number(settings.loyalty_min_redeem) || 0;
   const canUsePoints = !!customer && loyalty && customer.points >= minRedeem && online;
   const empty = totals.lines.length === 0;
+  const limit = customer?.credit_limit ?? 0, owes = customer?.credit_balance ?? 0;
+  const onCredit = limit > 0 || owes > 0;
 
   return (
     <aside className="side">
@@ -116,6 +119,12 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
               </label>
             )}
             <button className="icon-btn" onClick={() => setCustomer(null)} aria-label="Remove customer">✕</button>
+            {onCredit && (
+              <div className={`customer-credit ${limit > 0 && owes > limit ? 'over' : ''}`}>
+                <span>📒 Owes <strong>{money(owes)}</strong>{limit > 0 ? ` · limit ${money(limit)}` : ' · no credit limit'}</span>
+                {owes > 0 && <button className="btn btn-secondary btn-sm" onClick={onReceive} disabled={!online}>Receive payment</button>}
+              </div>
+            )}
           </div>
         ) : (
           <button className="customer-add" onClick={onCustomer}>👤 Add customer <span>loyalty points</span></button>
@@ -163,6 +172,8 @@ export const SidePanel = forwardRef<SearchHandle, Props>(function SidePanel({ to
         <button className="pay pay-card" disabled={empty} onClick={() => onPay('CARD')}>💳 Card <kbd>F5</kbd></button>
         <button className="pay pay-mobile" disabled={empty} onClick={() => onPay('MOBILE')}>📱 Mobile / QR <kbd>F6</kbd></button>
         <button className="pay pay-split" disabled={empty} onClick={() => onPay('SPLIT')}>⚡ Split <kbd>F7</kbd></button>
+        {limit > 0 && <button className="pay pay-credit" disabled={empty || !online} title={online ? '' : 'Needs the server'}
+          onClick={() => onPay('CREDIT')}>📒 On account · {customer!.name.split(' ')[0]}</button>}
       </section>
     </aside>
   );

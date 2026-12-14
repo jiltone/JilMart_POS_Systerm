@@ -14,6 +14,7 @@ interface Summary {
   alerts: {
     cash_variances: { cashier: string; variance: number }[]; urgent_reorders: number; stockouts_7d: { name: string; days_left: number }[];
     expiring_7d: number; voids: { n: number; total: number }; refunds: { n: number; total: number }; low_stock: number; sms_failed: number; dead_stock_value: number;
+    credit?: { total_owed: number; customers_owing: number; overdue_count: number; overdue_total: number };
     cloud_backup?: { enabled: boolean; stale: boolean; last_ok_at: string | null; last_error: string | null };
   };
   ai: { enabled: boolean; configured: boolean };
@@ -57,6 +58,7 @@ export function Owner() {
   const alerts: [string, string, string][] = [];
   if (d) {
     const a = d.alerts;
+    if (a.credit?.overdue_count) alerts.push(['warn', '📒', `${a.credit.overdue_count} customer(s) overdue on credit: ${money(a.credit.overdue_total)} (total owed ${money(a.credit.total_owed)})`]);
     if (a.cloud_backup?.stale) alerts.push(['bad', '☁️', a.cloud_backup.last_ok_at
       ? `Cloud backup has not worked since ${new Date(a.cloud_backup.last_ok_at).toLocaleDateString('en-GB')}`
       : 'Cloud backup is on but has not worked yet']);

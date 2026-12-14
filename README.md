@@ -108,6 +108,16 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 - Spend points as money off (default 1 point = LKR 1, from 100 points); voids and returns take points back
 - **Customers** page: history, points corrections (logged), CSV export
 
+### 📒 Customer Credit Accounts ("the book")
+- Give a regular customer a **credit limit** (Customers → Open → Credit limit). 0 = can't buy on account
+- At the till: add the customer, then **📒 On account** puts the whole bill on their account, or **Split** puts part of it on account
+- Going **over the limit** needs a supervisor PIN (logged). Selling on account needs the server (not while offline)
+- **Receive payment** at the till or in Customers (cash, card or mobile) — prints a payment slip; cash payments are counted in the drawer and the Z-report
+- Returns can go **back on the account**; voiding an on-account sale takes it off
+- **± Adjust / opening balance** to bring across what customers already owe in the paper book (supervisors, logged)
+- **Statement** for any dates (A4, ready to print), **SMS reminder** of the balance, **overdue** after the customer's "pay within" days
+- Customers → **Owe money** tab and totals; the Owner view warns about overdue accounts
+
 ### 🚚 Suppliers, Purchase Orders, Batches & Expiry
 - **Suppliers** and **purchase orders**: draft → ordered → (part) received; one click adds a supplier's low-stock items
 - **Receiving** adds stock, updates the cost price, and records each **batch with its expiry date**
@@ -152,7 +162,8 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
 | 💵 **Cash** | Quick-amount presets, automatic change calculation |
 | 💳 **Card** | Approval/reference code entry |
 | 📱 **Mobile Pay** | Reference number tracking |
-| ⚡ **Split** | Combine any mix of Cash + Card + Mobile |
+| ⚡ **Split** | Combine any mix of Cash + Card + Mobile + On account |
+| 📒 **On account** | Customer pays later; added to their credit account |
 
 ### 📦 Inventory Management
 - Full product CRUD (Create, Read, Update, Delete)
@@ -490,6 +501,11 @@ discount is flagged in the audit log.
 | `GET` | `/api/promotions/active` · `GET/POST/PUT/DELETE /api/promotions` | Promotions |
 | `GET/POST` | `/api/customers` · `GET/PUT /api/customers/:id` | Customers (search with `?q=` name/phone) |
 | `POST` | `/api/customers/:id/points` | Manual points correction |
+| `GET` | `/api/customers?owes=1` · `/api/customers/credit/overview` | Customers who owe money · total owed and overdue |
+| `GET` | `/api/customers/:id/ledger?from=&to=` | Credit statement (balance brought forward + every change) |
+| `POST` | `/api/customers/:id/payments` | Customer pays off their account (`amount`, `method`) |
+| `POST` | `/api/customers/:id/credit-adjust` | Opening balance or correction (supervisor) |
+| `POST` | `/api/customers/:id/remind` | SMS reminder of the balance (supervisor) |
 | `GET/POST/PUT` | `/api/purchasing/suppliers` | Suppliers |
 | `GET` | `/api/purchasing/suggest?supplier_id=` | Low-stock reorder suggestions |
 | `GET/POST/PUT` | `/api/purchasing/orders` | Purchase orders |

@@ -467,6 +467,35 @@ const migrations: Array<() => void> = [
     is.run('forecast_days', '56');
     is.run('reorder_cover_days', '14');
   },
+
+  // v5 — Customer credit accounts ("the book"): buy now, pay later
+  () => {
+    db.exec(`
+      ALTER TABLE customers ADD COLUMN credit_limit   REAL NOT NULL DEFAULT 0;   -- 0 = may not buy on credit
+      ALTER TABLE customers ADD COLUMN credit_balance REAL NOT NULL DEFAULT 0;   -- what they owe the shop
+      ALTER TABLE customers ADD COLUMN credit_days    INTEGER NOT NULL DEFAULT 30; -- pay within, else overdue
+      ALTER TABLE transactions ADD COLUMN credit_amount REAL DEFAULT 0;           -- part of the bill put on account
+
+      -- Every change to a balance, so the statement always adds up
+      CREATE TABLE IF NOT EXISTS credit_ledger (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id    INTEGER NOT NULL REFERENCES customers(id),
+        kind           TEXT NOT NULL,            -- SALE | PAYMENT | REFUND | VOID | ADJUST
+        amount         REAL NOT NULL,            -- + adds to what they owe, − takes off
+        balance_after  REAL NOT NULL,
+        method         TEXT,                     -- payments: CASH | CARD | MOBILE
+        reference      TEXT,
+        note           TEXT,
+        transaction_id INTEGER,
+        refund_id      INTEGER,
+        cashier_id     INTEGER,
+        shift_id       INTEGER,
+        created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_credit_ledger_customer ON credit_ledger(customer_id, id);
+      CREATE INDEX IF NOT EXISTS idx_credit_ledger_shift    ON credit_ledger(shift_id);
+    `);
+  },
 ];
 
 const current = db.pragma('user_version', { simple: true }) as number;

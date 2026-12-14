@@ -98,7 +98,7 @@ export async function pay(method: PaymentMethod, extra: PaymentExtra = {}): Prom
     if (!pos.online) return offlineSale(method, extra);
     let txn: Transaction | null;
     try {
-      txn = await withApproval('This discount is above the cashier limit.', approval =>
+      txn = await withApproval('This sale needs a supervisor.', approval =>
         post<Transaction>('/api/transactions', { ...payload, ...approval }));
     } catch (e) {
       // Connection dropped mid-sale: queue it with the same client_ref. If the
@@ -119,6 +119,8 @@ export async function pay(method: PaymentMethod, extra: PaymentExtra = {}): Prom
 export function offlineSale(method: PaymentMethod, extra: PaymentExtra): Transaction {
   const cart = useCart.getState(), pos = usePos.getState(), st = pos.settings;
   if (st.require_shift !== '0' && !pos.shift) throw new Error('Open your shift before selling');
+  if (method === 'CREDIT' || (extra.credit_amount ?? 0) > 0)
+    throw new Error('Selling on account needs the server — take another payment while offline');
   const t = currentTotals();
   const maxPct = Math.max(cart.discountPct, ...cart.lines.map(l => l.item_discount));
   const role = pos.user?.role;

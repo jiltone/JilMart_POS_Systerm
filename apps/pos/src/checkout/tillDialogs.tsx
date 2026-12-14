@@ -40,7 +40,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
   const [error, setError] = useState('');
   const [qty, setQty] = useState<Record<number, string>>({});
   const [reason, setReason] = useState('');
-  const [method, setMethod] = useState<'CASH' | 'CARD' | 'MOBILE'>('CASH');
+  const [method, setMethod] = useState<'CASH' | 'CARD' | 'MOBILE' | 'CREDIT'>('CASH');
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -50,7 +50,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
     try {
       const t = await get<Transaction>('/api/transactions/receipt/' + encodeURIComponent(value.trim()));
       setTxn(t);
-      setMethod(t.payment_method === 'CARD' ? 'CARD' : t.payment_method === 'MOBILE' ? 'MOBILE' : 'CASH');
+      setMethod(t.payment_method === 'CARD' ? 'CARD' : t.payment_method === 'MOBILE' ? 'MOBILE' : t.payment_method === 'CREDIT' ? 'CREDIT' : 'CASH');
     } catch (e) { setError(e instanceof ApiError && e.offline ? 'Returns need the server — try again when it is back' : (e as Error).message); }
   };
 
@@ -141,6 +141,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
             <label className="field"><span>Refund as</span>
               <select value={method} onChange={e => setMethod(e.target.value as typeof method)}>
                 <option value="CASH">Cash</option><option value="CARD">Card</option><option value="MOBILE">Mobile</option>
+                {txn.customer && <option value="CREDIT">Back on {txn.customer.name}'s account</option>}
               </select></label>
             <label className="check"><input type="checkbox" checked={restock} onChange={e => setRestock(e.target.checked)} /> Put back in stock</label>
           </div>

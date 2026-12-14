@@ -13,7 +13,7 @@ import { usePos } from '../store/pos';
 import { toast, useUi } from '../store/ui';
 import { addProduct, lookupCode, pay, scansSettled, sendCartToDisplay } from './actions';
 import { CartTable } from './CartTable';
-import { CustomerDialog, OpenShiftDialog, PaymentDialog, ReceiptDialog, RecallDialog, WeighDialog } from './dialogs';
+import { CustomerDialog, OpenShiftDialog, PaymentDialog, ReceiptDialog, ReceivePaymentDialog, RecallDialog, WeighDialog } from './dialogs';
 import { SidePanel, type SearchHandle } from './SidePanel';
 import {
   AddProductDialog, CloseShiftDialog, DocDialog, ReturnsDialog, SendReceiptDialog, TillSetupDialog, zReport,
@@ -24,6 +24,7 @@ type Dialog =
   | { kind: 'pay'; method: PaymentMethod }
   | { kind: 'weigh'; product: Product }
   | { kind: 'customer' }
+  | { kind: 'receive' }
   | { kind: 'recall' }
   | { kind: 'receipt'; txn: Transaction }
   | { kind: 'send'; txn: Transaction }
@@ -186,6 +187,7 @@ export function Checkout() {
       <SidePanel ref={searchRef} totals={totals} onPay={openPay}
         onWeigh={p => setDialog({ kind: 'weigh', product: p })}
         onCustomer={() => (online ? setDialog({ kind: 'customer' }) : toast('Finding customers needs the server', 'warning'))}
+        onReceive={() => setDialog({ kind: 'receive' })}
         onCustomItem={(name, price) => { useCart.getState().addCustom(name, price); toast(`Added: ${name}`, 'success', 1200); }} />
 
       {needShift && <OpenShiftDialog />}
@@ -194,6 +196,8 @@ export function Checkout() {
       {dialog.kind === 'weigh' && <WeighDialog product={dialog.product} onClose={close}
         onAdd={kg => { addProduct({ ...dialog.product, scale_qty: kg }); close(); }} />}
       {dialog.kind === 'customer' && <CustomerDialog onClose={close} />}
+      {dialog.kind === 'receive' && cart.customer && <ReceivePaymentDialog customer={cart.customer} onClose={close}
+        onDone={slip => setDialog({ kind: 'doc', ...slip })} />}
       {dialog.kind === 'recall' && <RecallDialog onClose={close} />}
       {dialog.kind === 'receipt' && <ReceiptDialog txn={dialog.txn} onNewSale={newSale} onSend={() => setDialog({ kind: 'send', txn: dialog.txn })} />}
       {dialog.kind === 'send' && <SendReceiptDialog txn={dialog.txn} onClose={() => setDialog({ kind: 'receipt', txn: dialog.txn })} />}

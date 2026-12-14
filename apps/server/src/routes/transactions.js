@@ -10,6 +10,7 @@ const Pricing = require('@jilmart/shared/pricing');
 const { r3, consumeBatches } = require('../lib/stock');
 const crypto = require('crypto');
 const notify = require('../lib/notify');
+const credit = require('../lib/credit');
 
 // Offline sales keep the time they really happened (within reason)
 function offlineTime(v) {
@@ -18,7 +19,7 @@ function offlineTime(v) {
   return new Date(t).toISOString().slice(0, 19).replace('T', ' ');
 }
 
-const METHODS = ['CASH', 'CARD', 'MOBILE', 'SPLIT'];
+const METHODS = ['CASH', 'CARD', 'MOBILE', 'SPLIT', 'CREDIT'];   // CREDIT = whole bill on the customer's account
 
 function settings() {
   const o = {};
@@ -45,7 +46,9 @@ function loadTxn(id) {
   const t = db.prepare(`SELECT t.*,c.name as cashier_name FROM transactions t
     LEFT JOIN cashiers c ON t.cashier_id=c.id WHERE t.id=?`).get(id);
   if (!t) return null;
-  if (t.customer_id) t.customer = db.prepare('SELECT id,name,phone,points FROM customers WHERE id=?').get(t.customer_id);
+  if (t.customer_id) t.customer = db.prepare('SELECT id,name,phone,points,credit_limit,credit_balance FROM customers WHERE id=?').get(t.customer_id);
+  if (t.credit_amount > 0) t.credit_balance_after = db.prepare(
+    "SELECT balance_after FROM credit_ledger WHERE transaction_id=? AND kind='SALE' ORDER BY id LIMIT 1").get(t.id)?.balance_after ?? null;
   t.items = db.prepare(`SELECT ti.*, COALESCE(ti.description,p.name) as name, p.barcode, p.unit, p.is_weighed
     FROM transaction_items ti LEFT JOIN products p ON ti.product_id=p.id
     WHERE ti.transaction_id=? ORDER BY ti.id`).all(id);
@@ -169,12 +172,17 @@ router.post('/', (req, res) => {
   let approvedBy = null;
   if (maxPct > (Number(cfg.max_cashier_discount) || 0)) {
     if (offline) flags.push({ discount_over_limit: maxPct });
-    else approvedBy = approve(req);
+    else {
+      try { approvedBy = approve(req); }
+      catch (e) { throw { ...e, approval_reason: `A ${maxPct}% discount is above the cashier limit of ${Number(cfg.max_cashier_discount) || 0}%.` }; }
+    }
   }
 
   // Payment split
-  let cash_given = 0, change_given = 0, card_amount = 0, mobile_amount = 0;
-  if (b.payment_method === 'CASH') {
+  let cash_given = 0, change_given = 0, card_amount = 0, mobile_amount = 0, credit_amount = 0;
+  if (b.payment_method === 'CREDIT') {
+    credit_amount = total;
+  } else if (b.payment_method === 'CASH') {
     cash_given = b.cash_given == null ? total : r2(b.cash_given);
     if (cash_given < total) throw fail(400, 'Cash given is less than the total');
     change_given = r2(cash_given - total);
@@ -185,12 +193,32 @@ router.post('/', (req, res) => {
   } else {
     card_amount   = r2(b.card_amount);
     mobile_amount = r2(b.mobile_amount);
+    credit_amount = r2(b.credit_amount);
     cash_given    = r2(b.cash_given);
-    if (card_amount < 0 || mobile_amount < 0 || cash_given < 0) throw fail(400, 'Amounts cannot be negative');
-    if (card_amount + mobile_amount > total) throw fail(400, 'Card + mobile is more than the total');
-    const cashPart = r2(total - card_amount - mobile_amount);
+    if (card_amount < 0 || mobile_amount < 0 || cash_given < 0 || credit_amount < 0) throw fail(400, 'Amounts cannot be negative');
+    if (r2(card_amount + mobile_amount + credit_amount) > total) throw fail(400, 'Card + mobile + on account is more than the total');
+    const cashPart = r2(total - card_amount - mobile_amount - credit_amount);
     if (cash_given < cashPart) throw fail(400, 'Split amounts are less than the total');
     change_given = r2(cash_given - cashPart);
+  }
+
+  // On account: only for customers with a credit limit; going over it needs a supervisor
+  let creditApprovedBy = null;
+  if (credit_amount > 0) {
+    if (!customer) throw fail(400, offline ? 'On-account sale without a customer' : 'Choose the customer first to put the bill on their account');
+    const after = r2(customer.credit_balance + credit_amount);
+    if (offline) {
+      if (customer.credit_limit <= 0 || after > customer.credit_limit) flags.push({ credit_over_limit: after, limit: customer.credit_limit });
+    } else {
+      if (customer.credit_limit <= 0)
+        throw fail(400, `${customer.name} can't buy on credit yet. Set a credit limit for them in Customers.`);
+      if (after > customer.credit_limit) {
+        try { creditApprovedBy = approve(req); }
+        catch (e) {
+          throw { ...e, approval_reason: `${customer.name} would owe ${after.toFixed(2)}, over their credit limit of ${Number(customer.credit_limit).toFixed(2)}.` };
+        }
+      }
+    }
   }
 
   const rate = Number(cfg.tax_rate) || 0;           // prices include VAT
@@ -213,8 +241,8 @@ router.post('/', (req, res) => {
       (receipt_number,subtotal,discount_applied,total_amount,tax_amount,payment_method,
        cash_given,change_given,card_amount,mobile_amount,cashier_id,shift_id,client_ref,notes,
        is_offline,offline_receipt,till,customer_id,points_earned,points_redeemed,points_value,promo_savings,
-       receipt_token,payment_ref,card_last4,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
+       receipt_token,payment_ref,card_last4,credit_amount,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
     ).run(nextNumber('transactions', 'receipt_number', 'RCP'), subtotal, globalDisc, total, tax,
           b.payment_method, cash_given, change_given, card_amount, mobile_amount,
           cashierId, shift?.id ?? null, b.client_ref ? String(b.client_ref) : null,
@@ -225,6 +253,7 @@ router.post('/', (req, res) => {
           crypto.randomBytes(12).toString('hex'),
           b.payment_ref ? String(b.payment_ref).trim().slice(0, 40) || null : null,
           /^\d{4}$/.test(String(b.card_last4 || '')) ? String(b.card_last4) : null,
+          credit_amount,
           offline ? offlineTime(b.created_at) : null);
 
     const insItem = db.prepare(`INSERT INTO transaction_items
@@ -246,11 +275,21 @@ router.post('/', (req, res) => {
         .run(pointsRedeemed, pointsEarned, total, customer.id, pointsRedeemed);
       if (!upd.changes) throw fail(409, `${customer.name}'s points changed — please try again`);
     }
+    if (credit_amount > 0) {
+      // Another till may have just added to the same account: check again inside the transaction
+      const now = db.prepare('SELECT credit_balance, credit_limit FROM customers WHERE id=?').get(customer.id);
+      if (!offline && !creditApprovedBy && r2(now.credit_balance + credit_amount) > now.credit_limit)
+        throw fail(409, `${customer.name}'s account just changed — please try again`);
+      credit.post(customer.id, { kind: 'SALE', amount: credit_amount, transaction_id: txn.lastInsertRowid,
+        cashier_id: cashierId, shift_id: shift?.id ?? null });
+    }
     return txn.lastInsertRowid;
   })();
 
   if (approvedBy && approvedBy !== req.user.id)
     audit(req, 'DISCOUNT_APPROVED', 'transaction', id, { approved_by: approvedBy, max_pct: maxPct });
+  if (creditApprovedBy) audit(req, 'CREDIT_OVER_LIMIT', 'transaction', id,
+    { customer: customer.name, amount: credit_amount, limit: customer.credit_limit, approved_by: creditApprovedBy });
   if (offline) audit(req, 'OFFLINE_SALE_SYNCED', 'transaction', id,
     { offline_receipt: b.offline_receipt, till: b.till, total, ...(flags.length ? { flags } : {}) });
   emitStock(lines.map(l => l.product.track_stock && l.product.id));
@@ -306,6 +345,8 @@ router.post('/:id/void', (req, res) => {
     if (t.customer_id) {
       db.prepare(`UPDATE customers SET points=MAX(0,points+?-?), total_spent=MAX(0,ROUND(total_spent-?,2)),
                   visits=MAX(0,visits-1) WHERE id=?`).run(t.points_redeemed, t.points_earned, t.total_amount, t.customer_id);
+      if (t.credit_amount > 0) credit.post(t.customer_id, { kind: 'VOID', amount: -t.credit_amount, transaction_id: t.id,
+        note: reason.slice(0, 200), cashier_id: req.user.id, shift_id: t.shift_id });
     }
     db.prepare(`UPDATE transactions SET status='VOIDED', void_reason=?, voided_by=?, voided_at=CURRENT_TIMESTAMP
                 WHERE id=?`).run(reason, approvedBy, t.id);
@@ -324,7 +365,8 @@ router.post('/:id/refund', (req, res) => {
 
   const reason = String(req.body.reason || '').trim();
   if (!reason) throw fail(400, 'Enter a reason');
-  const method = ['CASH', 'CARD', 'MOBILE'].includes(req.body.method) ? req.body.method : 'CASH';
+  const method = ['CASH', 'CARD', 'MOBILE', 'CREDIT'].includes(req.body.method) ? req.body.method : 'CASH';
+  if (method === 'CREDIT' && !t.customer_id) throw fail(400, 'This sale has no customer, so it can\'t go back on an account');
   const wanted = (req.body.items || []).filter(i => Number(i.quantity) > 0);
   if (!wanted.length) throw fail(400, 'Choose at least one item to return');
 
@@ -365,6 +407,9 @@ router.post('/:id/refund', (req, res) => {
       if (l.restock) db.prepare('UPDATE products SET stock_quantity=ROUND(stock_quantity+?,3) WHERE id=?')
         .run(r3(l.qty * (l.ti.units_per || 1)), l.ti.product_id);
     }
+    // Back on the account: takes it off what the customer owes
+    if (method === 'CREDIT') credit.post(t.customer_id, { kind: 'REFUND', amount: -amount, transaction_id: t.id,
+      refund_id: r.lastInsertRowid, note: reason.slice(0, 200), cashier_id: req.user.id, shift_id: shift?.id ?? null });
     // Take back the points this part of the sale earned
     if (t.customer_id && t.points_earned > 0 && t.total_amount > 0) {
       const back = Math.floor(t.points_earned * amount / t.total_amount);

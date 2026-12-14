@@ -55,7 +55,7 @@ export async function withApproval<T>(message: string, fn: (a: Partial<Approval>
     catch (e) {
       if (!(e instanceof ApiError) || !e.needsApproval) throw e;
       if (approval.approver_id) error = e.message;
-      const a = await useUi.getState().askApproval(message, error);
+      const a = await useUi.getState().askApproval(e.data.approval_reason || message, error);
       if (!a) return null;
       approval = a;
     }

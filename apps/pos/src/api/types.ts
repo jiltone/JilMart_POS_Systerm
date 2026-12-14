@@ -42,6 +42,21 @@ export interface Customer {
   phone: string;
   points: number;
   visits?: number;
+  credit_limit?: number;        // 0 = may not buy on credit
+  credit_balance?: number;      // what they owe the shop
+  credit_days?: number;
+  account?: CreditAccount;
+}
+
+export interface CreditAccount {
+  limit: number; balance: number; available: number; days: number;
+  owing_since: string | null; owing_days: number; overdue: boolean;
+}
+
+export interface LedgerRow {
+  id: number; kind: 'SALE' | 'PAYMENT' | 'REFUND' | 'VOID' | 'ADJUST'; amount: number; balance_after: number;
+  method: 'CASH' | 'CARD' | 'MOBILE' | null; reference: string | null; note: string | null;
+  transaction_id: number | null; receipt_number?: string | null; cashier_name?: string | null; created_at: string;
 }
 
 export interface ShiftSummary {
@@ -83,11 +98,13 @@ export interface Transaction {
   discount_applied: number;
   total_amount: number;
   tax_amount: number;
-  payment_method: 'CASH' | 'CARD' | 'MOBILE' | 'SPLIT';
+  payment_method: 'CASH' | 'CARD' | 'MOBILE' | 'SPLIT' | 'CREDIT';
   cash_given: number;
   change_given: number;
   card_amount: number;
   mobile_amount: number;
+  credit_amount?: number;
+  credit_balance_after?: number | null;
   refunded_amount: number;
   promo_savings: number;
   points_earned: number;
@@ -109,7 +126,7 @@ export interface Refund {
   refund_number: string;
   receipt_number?: string;
   amount: number;
-  method: 'CASH' | 'CARD' | 'MOBILE';
+  method: 'CASH' | 'CARD' | 'MOBILE' | 'CREDIT';
   reason: string;
   cashier_name?: string;
   created_at: string;
@@ -122,6 +139,8 @@ export interface ZSummary {
   voids: { count: number; total: number };
   refunds: { method: string; count: number; total: number }[];
   refund_total: number; cash_refunds: number; opening_float: number; expected_cash: number;
+  credit_sales?: number; credit_count?: number;
+  credit_payments?: { count: number; total: number; cash: number; card: number; mobile: number };
   counted_cash?: number; variance?: number;
 }
 export interface ClosedShift extends Omit<Shift, 'summary'> { cashier_name: string; closed_at: string; notes: string; summary: ZSummary }
@@ -134,6 +153,7 @@ export interface PaymentExtra {
   cash_given?: number;
   card_amount?: number;
   mobile_amount?: number;
+  credit_amount?: number;
   payment_ref?: string;
   card_last4?: string;
 }

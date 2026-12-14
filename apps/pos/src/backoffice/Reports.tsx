@@ -22,7 +22,7 @@ interface TxnRow {
   payment_method: string; status: string; total_amount: number; discount_applied: number;
 }
 
-const PAY: Record<string, string> = { CASH: '💵 Cash', CARD: '💳 Card', MOBILE: '📱 Mobile / QR', SPLIT: '⚡ Split' };
+const PAY: Record<string, string> = { CASH: '💵 Cash', CARD: '💳 Card', MOBILE: '📱 Mobile / QR', SPLIT: '⚡ Split', CREDIT: '📒 On account' };
 const shortDate = (d: string) => d.slice(8, 10) + '/' + d.slice(5, 7);
 
 type Tab = 'daily' | 'weekly' | 'monthly' | 'products' | 'history';
