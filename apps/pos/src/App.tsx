@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { setConnectionHandler, setLoggedOutHandler } from './api/client';
+import { Attendance } from './backoffice/Attendance';
 import { Customers } from './backoffice/Customers';
 import { can } from './backoffice/common';
 import { Insights } from './backoffice/Insights';
 import { Inventory } from './backoffice/Inventory';
-import { Layout, NAV, NoAccess } from './backoffice/Layout';
+import { Layout, NAV, NoAccess, OptionOff } from './backoffice/Layout';
 import { Owner } from './backoffice/Owner';
 import { Promotions } from './backoffice/Promotions';
 import { Purchasing } from './backoffice/Purchasing';
@@ -20,7 +21,7 @@ import { usePos } from './store/pos';
 
 const SCREENS: Record<string, () => React.JSX.Element> = {
   inventory: Inventory, promotions: Promotions, purchasing: Purchasing, customers: Customers,
-  insights: Insights, reports: Reports, settings: Settings,
+  insights: Insights, reports: Reports, settings: Settings, attendance: Attendance,
 };
 
 export function App() {
@@ -50,7 +51,8 @@ function PosApp({ route }: { route: string }) {
   else if (SCREENS[route]) {
     const nav = NAV.find(n => n.id === route)!;
     const Screen = SCREENS[route];
-    screen = <Layout route={route} title={nav.label}>{can(user.role, nav.need) ? <Screen key={route} /> : <NoAccess />}</Layout>;
+    const optionOff = !!nav.option && usePos.getState().settings[nav.option] !== '1';
+    screen = <Layout route={route} title={nav.label}>{optionOff ? <OptionOff /> : can(user.role, nav.need) ? <Screen key={route} /> : <NoAccess />}</Layout>;
   } else screen = <Checkout />;
 
   return (

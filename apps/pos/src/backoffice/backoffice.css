@@ -298,3 +298,4 @@ body.cd-body { background: #0b1220; overflow: hidden; }
 fieldset.tiers { border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 8px 12px 12px; margin-top: 12px; }
 fieldset.tiers legend { font-weight: 600; padding: 0 4px; }
 .tier-save { align-self: center; min-width: 70px; }
+tr.row-warn td { background: rgba(245, 158, 11, .08); }

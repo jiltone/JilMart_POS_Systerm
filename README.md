@@ -146,6 +146,18 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
   (shown in the Suppliers list); print a **goods return note** for the supplier to sign
 - When the credit note, refund or replacement comes, **Mark settled** with its number
 
+### 🕒 Staff Attendance (optional — off by default)
+- Turn it on in **Settings → Store → Staff attendance**. Shops that don't want it never see it
+- Staff tap **🕒 Clock in / out** on the login screen, pick their name and type their PIN (the same tap clocks
+  in, then out). Wrong PINs lock the person out like at login. Staff who don't use the till can be added in
+  Settings → Users with a PIN
+- Back office → **Attendance** (supervisors): who is **in now**, **hours per person** for today / this week /
+  this month / any dates, side by side with their till shift hours; print a signed hours sheet or export CSV
+- Someone still clocked in after **14 hours** (changeable) **forgot to clock out**: it is flagged, it counts
+  0 hours until a supervisor fixes it, and their next tap starts a new day
+- Supervisors can **fix times** or **add a missed day by hand**; a reason is always required and kept,
+  and every change is in the audit log. Only the admin can delete a record
+
 ### 🚚 Suppliers, Purchase Orders, Batches & Expiry
 - **Suppliers** and **purchase orders**: draft → ordered → (part) received; one click adds a supplier's low-stock items
 - **Receiving** adds stock, updates the cost price, and records each **batch with its expiry date**
@@ -540,6 +552,10 @@ discount is flagged in the audit log.
 | `POST` | `/api/purchasing/returns/:id/credited` | The supplier settled the return (`credit_note`) |
 | `POST` | `/api/vouchers` | Sell or give a gift voucher (`amount`, `method` CASH/CARD/MOBILE/FREE) |
 | `GET` | `/api/vouchers/check/:code` | Balance and whether it can be used |
+| `GET` | `/api/auth/options` | Public: whether the login screen shows the attendance clock |
+| `POST` | `/api/auth/clock` | Public: clock in / out with `cashier_id` + `pin` (403 while attendance is off) |
+| `GET` | `/api/attendance?from=&to=&cashier_id=` · `/api/attendance/me` | Hours, records, who is in now (supervisor) · my status |
+| `POST/PUT/DELETE` | `/api/attendance` · `/api/attendance/:id` | Add by hand / fix (supervisor, `note` required) / delete (admin, `reason`) |
 | `GET` | `/api/vouchers?q=` · `/api/vouchers/:id/history` · `POST /api/vouchers/:id/cancel` | Voucher list, history, cancel (supervisor) |
 | `GET` | `/api/purchasing/suggest?supplier_id=` | Low-stock reorder suggestions |
 | `GET/POST/PUT` | `/api/purchasing/orders` | Purchase orders |

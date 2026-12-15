@@ -289,3 +289,11 @@ a.pill { cursor: pointer; }
 .voucher-box { display: flex; gap: 8px; align-items: flex-end; }
 .voucher-box .btn { margin-bottom: 2px; }
 .print-qr svg { max-width: 100%; }
+
+/* Staff attendance on the login screen */
+.clock-btn { margin-top: 10px; }
+.clock-done { text-align: center; padding: 8px 0; }
+.clock-done h2 { margin: 6px 0; }
+.clock-done .clock-big { font-size: 48px; }
+.clock-done.in h2 { color: #047857; }
+.clock-done .note { margin: 10px 0; }

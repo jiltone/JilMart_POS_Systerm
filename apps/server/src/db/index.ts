@@ -563,6 +563,28 @@ const migrations: Array<() => void> = [
     is.run('voucher_valid_days', '365');
     is.run('label_layout', '3x8');           // shelf labels per A4 sheet: 3x8 | 2x5 | 4x10
   },
+
+  // v7 — Staff attendance (an option: off until a shop turns it on)
+  () => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS attendance (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        cashier_id INTEGER NOT NULL REFERENCES cashiers(id),
+        clock_in   TIMESTAMP NOT NULL,                -- UTC, like every other time here
+        clock_out  TIMESTAMP,                         -- NULL = still clocked in (or forgot)
+        source     TEXT NOT NULL DEFAULT 'PIN',       -- PIN | MANUAL (added by a supervisor)
+        note       TEXT,
+        edited_by  INTEGER,
+        edited_at  TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_attendance_person ON attendance(cashier_id, clock_in);
+      CREATE INDEX IF NOT EXISTS idx_attendance_in ON attendance(clock_in);
+    `);
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('attendance_enabled', '0');
+    is.run('attendance_max_hours', '14');    // open longer than this = "forgot to clock out"
+  },
 ];
 
 const current = db.pragma('user_version', { simple: true }) as number;
