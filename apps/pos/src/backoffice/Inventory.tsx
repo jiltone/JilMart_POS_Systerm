@@ -156,6 +156,7 @@ function ProductForm({ product, cats, suppliers, onClose, onSaved }: {
     stock: product ? String(product.stock_quantity) : '0', unit: product?.unit ?? 'pcs',
     threshold: product ? String(product.low_stock_threshold) : '10', weighed: !!product?.is_weighed,
     plu: product?.plu ?? '', supplier: product?.supplier_id ? String(product.supplier_id) : '',
+    vatExempt: !!product?.vat_exempt,
   }));
   const [tiers, setTiers] = useState<{ qty: string; price: string }[]>(() =>
     Pricing.parseTiers(product?.price_tiers).map(t => ({ qty: String(t.min_qty), price: String(t.price) })));
@@ -178,7 +179,7 @@ function ProductForm({ product, cats, suppliers, onClose, onSaved }: {
       price_tiers: tierList,
       name: f.name.trim(), category: f.category, cost_price: cost, retail_price: retail,
       stock_quantity: parseFloat(f.stock) || 0, low_stock_threshold: parseInt(f.threshold) || 10, unit: f.unit,
-      is_weighed: f.weighed ? 1 : 0, plu: f.plu.trim(), supplier_id: f.supplier ? Number(f.supplier) : null,
+      is_weighed: f.weighed ? 1 : 0, plu: f.plu.trim(), supplier_id: f.supplier ? Number(f.supplier) : null, vat_exempt: f.vatExempt ? 1 : 0,
     };
     setBusy(true);
     try {
@@ -218,6 +219,7 @@ function ProductForm({ product, cats, suppliers, onClose, onSaved }: {
           </select>
         </label>
         <label className="check"><input type="checkbox" checked={f.weighed} onChange={e => setF({ ...f, weighed: e.target.checked })} /> Sold by weight (price is per kg)</label>
+        <label className="check"><input type="checkbox" checked={f.vatExempt} onChange={e => setF({ ...f, vatExempt: e.target.checked })} /> VAT exempt (no VAT; left off tax invoices)</label>
         <label className="field">Scale PLU<input value={f.plu} onChange={set('plu')} maxLength={6} inputMode="numeric" placeholder="e.g. 123" />
           <small className="muted">The item number on the label scale.</small></label>
         <div className="field">Margin<div className="margin-box">{margin}</div></div>

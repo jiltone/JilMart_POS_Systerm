@@ -165,6 +165,11 @@ router.put('/settings', requireRole('admin'), (req, res) => {
     if (!Array.isArray(list) || !list.every(validPrinter))
       return res.status(400).json({ error: 'Each printer needs a name, an IP address and a port (usually 9100)' });
   }
+  if ('tin' in req.body && req.body.tin !== '' && !/^\d{9}$/.test(String(req.body.tin).replace(/\s/g, '')))
+    return res.status(400).json({ error: 'The TIN must be 9 digits' });
+  if ('tin' in req.body) req.body.tin = String(req.body.tin).replace(/\s/g, '');
+  if ('invoice_branch_code' in req.body && !/^[A-Za-z0-9]{1,15}$/.test(String(req.body.invoice_branch_code)))
+    return res.status(400).json({ error: 'The tax invoice branch code must be 1–15 letters or numbers' });
   const changed = {};
   const upsert = db.transaction(() => {
     for (const [k, v] of Object.entries(req.body)) {

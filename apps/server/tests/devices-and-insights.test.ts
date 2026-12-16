@@ -153,7 +153,7 @@ describe('messages & e-receipts', () => {
       sms_provider: 'http', sms_http_url: `http://127.0.0.1:${gatewayPort}/send?to={to}&msg={message}`,
       public_url: 'https://pos.jilmart.lk', owner_phone: '0711111111',
     }, admin);
-    const cust = (await s.api('POST', '/api/customers', { name: 'Ruwan <b>F</b>', phone: '0765554444' }, mary)).body;
+    const cust = (await s.api('POST', '/api/customers', { name: 'Ruwan <b>F</b>', phone: '0765554444', consent: true }, mary)).body;
     const p = (await s.api('GET', '/api/products', undefined, mary)).body.find((x: any) => x.barcode === '8001001003');
     const r = await s.api('POST', '/api/transactions', { items: [{ product_id: p.id, quantity: 1 }], payment_method: 'CARD',
       payment_ref: 'AUTH-1', card_last4: '4242', customer_id: cust.id }, mary);

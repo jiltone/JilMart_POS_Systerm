@@ -160,7 +160,7 @@ export function offlineSale(method: PaymentMethod, extra: PaymentExtra): Transac
   return {
     id: 0, receipt_number: receipt, created_at, cashier_name: pos.user?.name, till, status: 'COMPLETED', offline: true,
     subtotal: t.subtotal, discount_applied: t.discountAmt, total_amount: t.total,
-    tax_amount: rate > 0 ? Pricing.r2(t.total * rate / (100 + rate)) : 0,
+    tax_amount: Pricing.vat(cart.lines.map((i, k) => ({ net: t.lines[k].net, vat_exempt: i.vat_exempt })), t.total, rate).tax,
     payment_method: method, cash_given, change_given, card_amount, mobile_amount, refunded_amount: 0,
     promo_savings: t.promoSavings, points_earned: 0, points_redeemed: 0, points_value: 0,
     customer: cart.customer,

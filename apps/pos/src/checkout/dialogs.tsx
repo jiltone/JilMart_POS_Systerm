@@ -4,6 +4,7 @@ import type { Customer, GiftVoucher, LedgerRow, PaymentExtra, PaymentMethod, Pro
 import { Modal } from '../components/Modal';
 import { money, timeText } from '../lib/format';
 import { qrSvg } from '../lib/qr';
+import { TaxInvoiceDialog } from './TaxInvoiceDialog';
 import { paymentSlipText, receiptText, receiptUrl, voucherText } from '../lib/receipt';
 import { LankaQR, Pricing } from '../lib/shared';
 import { useCart } from '../store/cart';
@@ -80,6 +81,9 @@ export function CustomerDialog({ onClose }: { onClose(): void }) {
   const [list, setList] = useState<Customer[] | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [offers, setOffers] = useState(false);
+  const notice = usePos(s => s.settings.privacy_notice);
   const setCustomer = useCart(s => s.setCustomer);
 
   useEffect(() => {
@@ -91,7 +95,8 @@ export function CustomerDialog({ onClose }: { onClose(): void }) {
   const choose = (c: Customer) => { setCustomer(c); onClose(); };
   const create = async () => {
     if (!name.trim() || !phone.trim()) { toast('Enter a name and phone number', 'warning'); return; }
-    try { choose(await post<Customer>('/api/customers', { name, phone })); toast(`Welcome, ${name}!`); }
+    if (!consent) { toast('Ask the customer if we may keep their details, then tick the box', 'warning'); return; }
+    try { choose(await post<Customer>('/api/customers', { name, phone, consent: true, marketing_ok: offers ? 1 : 0 })); toast(`Welcome, ${name}!`); }
     catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.data.customer) { choose(e.data.customer); toast(e.message, 'info'); }
       else toast((e as Error).message, 'error');
@@ -119,6 +124,13 @@ export function CustomerDialog({ onClose }: { onClose(): void }) {
           <input placeholder="07X XXX XXXX" type="tel" value={phone} onChange={e => setPhone(e.target.value)} aria-label="New customer phone" />
           <button className="btn btn-primary" onClick={create}>+ Add</button>
         </div>
+        {(name || phone) && <>
+          {notice && <p className="muted small privacy-notice">🔒 {notice}</p>}
+          <label className="check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+            The customer agrees we keep their name and phone number</label>
+          <label className="check"><input type="checkbox" checked={offers} onChange={e => setOffers(e.target.checked)} />
+            OK to send them offers by SMS (optional)</label>
+        </>}
       </div>
     </Modal>
   );
@@ -283,6 +295,7 @@ export function ReceiptDialog({ txn, onNewSale, onSend }: { txn: Transaction; on
   const st = usePos(s => s.settings);
   const text = receiptText(txn, st);
   const link = txn.offline ? '' : receiptUrl(txn, st);
+  const [taxInv, setTaxInv] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -297,12 +310,14 @@ export function ReceiptDialog({ txn, onNewSale, onSend }: { txn: Transaction; on
       footer={<>
         <button className="btn btn-secondary" onClick={() => printReceipt(txn)}>🖨️ Print</button>
         {!txn.offline && <button className="btn btn-secondary" onClick={onSend}>📱 Send</button>}
+        {!txn.offline && Number(st.tax_rate) > 0 && <button className="btn btn-secondary" onClick={() => setTaxInv(true)}>🧾 Tax invoice</button>}
         <button className="btn btn-primary" onClick={onNewSale} autoFocus>✚ New sale <kbd>Enter</kbd></button>
       </>}>
       <div className="receipt-paper">
         <pre>{text}</pre>
         {link && <div className="receipt-qr"><small>Scan for your digital receipt</small><span dangerouslySetInnerHTML={{ __html: qrSvg(link, 3) }} /></div>}
       </div>
+      {taxInv && <TaxInvoiceDialog txnId={txn.id} receipt={txn.receipt_number} onClose={() => setTaxInv(false)} />}
     </Modal>
   );
 }

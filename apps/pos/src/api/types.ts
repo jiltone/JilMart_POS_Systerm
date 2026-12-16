@@ -23,6 +23,7 @@ export interface Product {
   price_tiers?: string | null;       // wholesale prices, JSON [{min_qty, price}]
   price_changed_at?: string | null;
   supplier_id?: number | null;
+  vat_exempt?: number;               // 1 = no VAT on it (not on tax invoices)
   // Present when the scan was a pack barcode or a scale label
   pack?: Pack;
   scale_qty?: number;
@@ -49,6 +50,21 @@ export interface Customer {
   credit_balance?: number;      // what they owe the shop
   credit_days?: number;
   account?: CreditAccount;
+  // PDPA
+  consent_at?: string | null;     // when they agreed we keep their details
+  marketing_ok?: number;          // offers by SMS
+  sms_opt_out?: number;           // no SMS at all
+  erased_at?: string | null;
+}
+
+export interface TaxInvoiceLine { name: string; quantity: number; unit: string; unit_excl: number; value_excl: number; vat: number; total_incl: number }
+export interface TaxInvoice {
+  id: number; invoice_number: string; seq: number; transaction_id: number; receipt_number: string;
+  buyer_name: string; buyer_address: string; buyer_tin: string | null;
+  rate: number; value_excl: number; vat: number; total_incl: number;
+  issued_at: string; supply_date: string; cashier_name: string | null; copy?: boolean;
+  lines: TaxInvoiceLine[]; exempt_count: number;
+  supplier: { name: string; address: string; tin: string; vat_number: string; phone: string };
 }
 
 export interface CreditAccount {
@@ -95,6 +111,8 @@ export interface Transaction {
   id: number;
   receipt_number: string;
   created_at: string;
+  tax_rate?: number | null;
+  taxable_amount?: number | null;
   cashier_name?: string;
   till?: string | null;
   status: string;

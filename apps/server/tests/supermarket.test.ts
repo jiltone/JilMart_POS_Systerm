@@ -81,10 +81,10 @@ describe('customers & loyalty', () => {
   const rice = () => byBarcode('1001001001');
 
   it('signs up a customer with a normalised phone', async () => {
-    const r = await s.api('POST', '/api/customers', { name: 'Nimal Perera', phone: '+94 77 123 4567' }, mary);
+    const r = await s.api('POST', '/api/customers', { name: 'Nimal Perera', phone: '+94 77 123 4567', consent: true }, mary);
     expect(r.body.phone).toBe('0771234567');
     cust = r.body;
-    expect((await s.api('POST', '/api/customers', { name: 'Dup', phone: '0771234567' }, mary)).status).toBe(409);
+    expect((await s.api('POST', '/api/customers', { name: 'Dup', phone: '0771234567', consent: true }, mary)).status).toBe(409);
     expect((await s.api('GET', '/api/customers?q=077123', undefined, mary)).body.some((c: any) => c.id === cust.id)).toBe(true);
   });
 

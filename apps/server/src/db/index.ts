@@ -585,6 +585,45 @@ const migrations: Array<() => void> = [
     is.run('attendance_enabled', '0');
     is.run('attendance_max_hours', '14');    // open longer than this = "forgot to clock out"
   },
+
+  // v8 — IRD tax invoices (VAT-exempt items, TIN, serial numbers) and PDPA
+  // (customer consent, SMS opt-out, erasing personal data)
+  () => {
+    db.exec(`
+      ALTER TABLE products          ADD COLUMN vat_exempt INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE transaction_items ADD COLUMN vat_exempt INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE transactions      ADD COLUMN tax_rate REAL;          -- VAT % when sold (NULL = older sale)
+      ALTER TABLE transactions      ADD COLUMN taxable_amount REAL;    -- part of the total that carries VAT
+
+      ALTER TABLE customers ADD COLUMN consent_at   TIMESTAMP;            -- agreed we keep their details
+      ALTER TABLE customers ADD COLUMN consent_by   INTEGER;
+      ALTER TABLE customers ADD COLUMN marketing_ok INTEGER NOT NULL DEFAULT 0;   -- offers by SMS
+      ALTER TABLE customers ADD COLUMN sms_opt_out  INTEGER NOT NULL DEFAULT 0;   -- no SMS at all
+      ALTER TABLE customers ADD COLUMN erased_at    TIMESTAMP;            -- personal data removed
+
+      CREATE TABLE IF NOT EXISTS tax_invoices (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoice_number TEXT UNIQUE NOT NULL,       -- YYMMM_QQQQ_XXXXX (IRD Gazette 2481/22)
+        seq            INTEGER NOT NULL,           -- the XXXXX part; continues month to month
+        transaction_id INTEGER UNIQUE NOT NULL REFERENCES transactions(id),
+        buyer_name     TEXT NOT NULL,
+        buyer_address  TEXT NOT NULL,
+        buyer_tin      TEXT,
+        rate           REAL NOT NULL,
+        value_excl     REAL NOT NULL,
+        vat            REAL NOT NULL,
+        total_incl     REAL NOT NULL,
+        cashier_id     INTEGER,
+        issued_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    const is = db.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)');
+    is.run('tin', '');                          // the shop's 9-digit Taxpayer Identification Number
+    is.run('invoice_branch_code', 'MAIN');      // the QQQQ part of the tax invoice number
+    is.run('sms_optout_line', '1');             // add "Stop SMS? …" to automatic messages
+    is.run('privacy_notice', 'We keep your name and phone number to send receipts and give loyalty points. '
+      + 'We do not share them. Ask us any time to see, change or delete them.');
+  },
 ];
 
 const current = db.pragma('user_version', { simple: true }) as number;

@@ -75,6 +75,11 @@ test('customers: add one and give points', async ({ page }) => {
   await page.getByRole('button', { name: '+ Add customer' }).click();
   await page.getByLabel('Name *').fill('Nimal Perera');
   await page.getByLabel('Phone *').fill('0771112223');
+  // PDPA: can't save until the customer agrees
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Ask the customer if we may keep their details')).toBeVisible();
+  await page.getByLabel(/The customer agrees we keep/).check();
+  await page.getByLabel(/OK to send them offers/).check();
   await page.getByRole('button', { name: 'Save' }).click();
   const row = page.locator('tr', { hasText: 'Nimal Perera' });
   await expect(row).toBeVisible();
@@ -83,6 +88,7 @@ test('customers: add one and give points', async ({ page }) => {
   await page.getByLabel('Reason').fill('welcome gift');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('Loyalty points: ⭐ 50')).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('Agreed we keep their details on');
 });
 
 test('purchasing: supplier, order, receive goods into stock', async ({ page, request }) => {

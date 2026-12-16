@@ -146,14 +146,18 @@ function whatsappLink(phone, message) {
   return `https://wa.me/${to}?text=${encodeURIComponent(message)}`;
 }
 
+// How to stop automatic messages (PDPA: every message sent without being asked for says how)
+const OPT_OUT = '\nStop SMS: tell us at the counter';
+
 // After a sale with a loyalty customer, if the shop turned this on
 function autoReceipt(txnId) {
   const c = cfg();
   if (c.sms_auto_receipt !== '1' || c.sms_provider === 'none') return;
-  const t = db.prepare(`SELECT t.id, cu.phone FROM transactions t JOIN customers cu ON cu.id=t.customer_id
+  const t = db.prepare(`SELECT t.id, cu.phone, cu.sms_opt_out, cu.erased_at FROM transactions t JOIN customers cu ON cu.id=t.customer_id
                         WHERE t.id=?`).get(txnId);
-  if (!t || !t.phone) return;
-  sendSms(t.phone, receiptMessage(t.id, { maxLen: SMS_MAX }), { kind: 'receipt', transaction_id: t.id }).catch(() => {});
+  if (!t || !t.phone || t.sms_opt_out || t.erased_at) return;        // the customer asked for no SMS (PDPA)
+  const stop = c.sms_optout_line === '0' ? '' : OPT_OUT;
+  sendSms(t.phone, receiptMessage(t.id, { maxLen: SMS_MAX - stop.length }) + stop, { kind: 'receipt', transaction_id: t.id }).catch(() => {});
 }
 
 // ── End-of-day summary for the owner ─────────────────────────────────────────
@@ -182,4 +186,4 @@ function dailySummaryText(day) {
   return lines.join('\n');
 }
 
-module.exports = { SMS_MAX, toIntl, ensureToken, receiptUrl, receiptMessage, sendSms, whatsappLink, autoReceipt, dailySummaryText, cfg };
+module.exports = { OPT_OUT, SMS_MAX, toIntl, ensureToken, receiptUrl, receiptMessage, sendSms, whatsappLink, autoReceipt, dailySummaryText, cfg };

@@ -5,7 +5,10 @@ import { Modal } from '../components/Modal';
 import { dateText, money, timeText } from '../lib/format';
 import { toast } from '../store/ui';
 import { BarChart } from './BarChart';
-import { Card, DataTable, PageHeader, Pill, Stat, Tabs, downloadCsv, errText, isoDate, todayIso, useServerEvents } from './common';
+import { Card, DataTable, PageHeader, Pill, Stat, Tabs, downloadCsv, errText, isoDate, printPage, todayIso, useServerEvents } from './common';
+import type { TaxInvoice } from '../api/types';
+import { TaxInvoiceDialog } from '../checkout/TaxInvoiceDialog';
+import { taxInvoiceHtml, usDate } from '../lib/taxInvoice';
 
 interface Dashboard { today: { revenue: number; count: number; refunds: number }; yesterday: { revenue: number }; lowStock: number }
 interface Daily {
@@ -25,7 +28,7 @@ interface TxnRow {
 const PAY: Record<string, string> = { CASH: '💵 Cash', CARD: '💳 Card', MOBILE: '📱 Mobile / QR', SPLIT: '⚡ Split', CREDIT: '📒 On account' };
 const shortDate = (d: string) => d.slice(8, 10) + '/' + d.slice(5, 7);
 
-type Tab = 'daily' | 'weekly' | 'monthly' | 'products' | 'history';
+type Tab = 'daily' | 'weekly' | 'monthly' | 'products' | 'history' | 'tax';
 
 export function Reports() {
   const [tab, setTab] = useState<Tab>('daily');
@@ -48,13 +51,14 @@ export function Reports() {
         <Stat label="Average bill" value={t ? money(t.count ? t.revenue / t.count : 0) : '—'} />
         <Stat label="Low-stock items" value={dash ? dash.lowStock : '—'} tone={dash?.lowStock ? 'warn' : undefined} />
       </div>
-      <Tabs<Tab> tabs={[['daily', '📅 Day'], ['weekly', '📆 Last 7 days'], ['monthly', '🗓 Month'], ['products', '🏆 Best sellers'], ['history', '🧾 Bills']]}
+      <Tabs<Tab> tabs={[['daily', '📅 Day'], ['weekly', '📆 Last 7 days'], ['monthly', '🗓 Month'], ['products', '🏆 Best sellers'], ['history', '🧾 Bills'], ['tax', '🏛 Tax invoices']]}
         value={tab} onChange={setTab} />
       {tab === 'daily' && <DailyTab />}
       {tab === 'weekly' && <WeeklyTab />}
       {tab === 'monthly' && <MonthlyTab />}
       {tab === 'products' && <ProductsTab />}
       {tab === 'history' && <HistoryTab />}
+      {tab === 'tax' && <TaxInvoicesTab />}
     </>
   );
 }
@@ -217,10 +221,13 @@ interface TxnFull extends TxnRow {
 
 function TxnDetail({ id, onClose }: { id: number; onClose(): void }) {
   const [t, setT] = useState<TxnFull | null>(null);
+  const [taxInv, setTaxInv] = useState(false);
   useEffect(() => { get<TxnFull>(`/api/transactions/${id}`).then(setT).catch(e => { toast(errText(e), 'error'); onClose(); }); }, [id, onClose]);
   if (!t) return null;
   return (
-    <Modal title={`Bill ${t.receipt_number}`} onClose={onClose}>
+    <Modal title={`Bill ${t.receipt_number}`} onClose={onClose}
+      footer={t.status !== 'VOIDED' && t.tax_amount > 0 ? <button className="btn btn-secondary" onClick={() => setTaxInv(true)}>🧾 Tax invoice</button> : undefined}>
+      {taxInv && <TaxInvoiceDialog txnId={t.id} receipt={t.receipt_number} onClose={() => setTaxInv(false)} />}
       <dl className="facts">
         <div><dt>Date</dt><dd>{dateText(t.created_at)} {timeText(t.created_at)}</dd></div>
         <div><dt>Cashier</dt><dd>{t.cashier_name || '—'}</dd></div>
@@ -242,4 +249,40 @@ function TxnDetail({ id, onClose }: { id: number; onClose(): void }) {
       </dl>
     </Modal>
   );
+}
+
+// Tax invoices issued in a month, for the VAT return
+interface TaxRow { id: number; invoice_number: string; receipt_number: string; buyer_name: string; buyer_tin: string | null;
+  issued_at: string; supply_date: string; value_excl: number; vat: number; total_incl: number; cashier_name: string | null }
+function TaxInvoicesTab() {
+  const [month, setMonth] = useState(todayIso().slice(0, 7));
+  const [d, setD] = useState<{ rows: TaxRow[]; totals: { value_excl: number; vat: number; total_incl: number }; sales: { vat: number; taxable: number } } | null>(null);
+  useEffect(() => { get<typeof d>('/api/tax-invoices?month=' + month).then(setD).catch(e => toast(errText(e), 'error')); }, [month]);
+  async function reprint(id: number) {
+    try { const inv = await get<TaxInvoice>('/api/tax-invoices/' + id); printPage(`Tax invoice ${inv.invoice_number}`, taxInvoiceHtml(inv, true)); }
+    catch (e) { toast(errText(e), 'error'); }
+  }
+  return <>
+    <div className="filters">
+      <input type="month" value={month} onChange={e => setMonth(e.target.value)} aria-label="Month" />
+      <span className="grow" />
+      <button className="btn btn-secondary" disabled={!d?.rows.length} onClick={() => downloadCsv(`jilmart-tax-invoices-${month}`, [
+        ['Invoice No', 'Invoice date', 'Supply date', 'Receipt', 'Buyer', 'Buyer TIN', 'Value excl VAT', 'VAT', 'Total incl VAT'],
+        ...(d?.rows || []).map(r => [r.invoice_number, usDate(r.issued_at), usDate(r.supply_date), r.receipt_number, r.buyer_name, r.buyer_tin || '',
+          r.value_excl.toFixed(2), r.vat.toFixed(2), r.total_incl.toFixed(2)]),
+      ])}>📥 Export CSV</button>
+    </div>
+    <div className="stats">
+      <Stat label="Tax invoices" value={d?.rows.length ?? '…'} meta={d ? `VAT ${money(d.totals.vat)} on ${money(d.totals.value_excl)}` : ''} />
+      <Stat label="VAT on all sales this month" value={d ? money(d.sales.vat) : '…'} meta={d ? `Sales that carry VAT: ${money(d.sales.taxable)} (incl. VAT)` : ''} />
+    </div>
+    <DataTable colSpan={8} loading={!d} empty="No tax invoices this month. Make one from a bill (🧾 Bills → open a bill, or at the till)." head={
+      <tr><th>Invoice No</th><th>Date</th><th>Receipt</th><th>Buyer</th><th>TIN</th><th className="num">Excl. VAT</th><th className="num">VAT</th><th /></tr>}>
+      {(d?.rows || []).map(r => (
+        <tr key={r.id}><td className="mono strong">{r.invoice_number}</td><td>{usDate(r.issued_at)}</td><td className="mono small">{r.receipt_number}</td>
+          <td>{r.buyer_name}</td><td className="mono">{r.buyer_tin || '—'}</td><td className="num">{money(r.value_excl)}</td><td className="num strong">{money(r.vat)}</td>
+          <td className="row-actions"><button className="btn btn-secondary btn-xs" aria-label={`Print ${r.invoice_number}`} onClick={() => void reprint(r.id)}>🖨</button></td></tr>
+      ))}
+    </DataTable>
+  </>;
 }

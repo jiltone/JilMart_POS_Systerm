@@ -1,3 +1,4 @@
+import { TaxInvoiceDialog } from './TaxInvoiceDialog';
 import { barcodeSvg } from '../lib/barcode';
 // Till operations: returns & voids, closing the shift, till setup, sending
 // receipts, adding a product.
@@ -45,6 +46,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
   const [method, setMethod] = useState<'CASH' | 'CARD' | 'MOBILE' | 'CREDIT'>('CASH');
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [taxInv, setTaxInv] = useState(false);
 
   const find = async (value = no) => {         // value: the box's text when Enter was pressed (scanners are fast)
     if (!value.trim()) return;
@@ -92,6 +94,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
     <Modal title="↩ Returns, void & reprint" size="lg" onClose={onClose}
       footer={txn ? <>
         <button className="btn btn-secondary" onClick={() => printReceipt(txn, false, '** COPY **')}>🖨️ Reprint</button>
+        {txn.status !== 'VOIDED' && Number(st.tax_rate) > 0 && <button className="btn btn-secondary" onClick={() => setTaxInv(true)}>🧾 Tax invoice</button>}
         {txn.status === 'COMPLETED' && <button className="btn btn-danger" onClick={voidSale} disabled={busy}>⛔ Void whole sale</button>}
         {open && <button className="btn btn-primary" onClick={refund} disabled={busy}>↩ Refund selected</button>}
       </> : undefined}>
@@ -149,6 +152,7 @@ export function ReturnsDialog({ onClose, onDone }: { onClose(): void; onDone(r: 
           </div>
         )}
       </>)}
+      {taxInv && txn && <TaxInvoiceDialog txnId={txn.id} receipt={txn.receipt_number} onClose={() => setTaxInv(false)} />}
     </Modal>
   );
 }

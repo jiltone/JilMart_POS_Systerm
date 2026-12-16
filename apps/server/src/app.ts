@@ -44,6 +44,7 @@ export function createApp() {
   app.use('/api/owner',        require('./routes/owner'));
   app.use('/api/vouchers',     require('./routes/vouchers'));
   app.use('/api/attendance',   require('./routes/attendance'));
+  app.use('/api/tax-invoices', require('./routes/taxInvoices'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
   // The React app (checkout, back office, owner view, customer display). Its files have hashed names, so they can be cached for

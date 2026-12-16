@@ -24,6 +24,17 @@
 
   // ── Wholesale prices: buy at least min_qty, pay `price` per unit ──────────
   // tiers: [{ min_qty, price }] as an array or the JSON text kept on a product
+  // VAT inside a VAT-inclusive total, counting only the lines that carry VAT.
+  // lines: [{ net, vat_exempt }]; the bill discount and points are shared out
+  // over the lines in proportion to their value.
+  function vat(lines, total, rate) {
+    const all = lines.reduce((s, l) => s + (Number(l.net) || 0), 0);
+    const taxed = lines.reduce((s, l) => s + (l.vat_exempt ? 0 : Number(l.net) || 0), 0);
+    const taxable = all > 0 ? r2(total * taxed / all) : 0;
+    const tax = rate > 0 ? r2(taxable * rate / (100 + rate)) : 0;
+    return { taxable, tax };
+  }
+
   function parseTiers(t) {
     let a = t;
     if (typeof t === 'string') { try { a = JSON.parse(t || '[]'); } catch { return []; } }
@@ -184,5 +195,5 @@
 
   const samePlu = (a, b) => String(a || '').replace(/^0+/, '') === String(b || '').replace(/^0+/, '') && String(a || '') !== '';
 
-  return { r2, r3, isActive, applyPromotions, price, parseTiers, tierPrice, parseScale, scaleQty, samePlu };
+  return { r2, r3, isActive, applyPromotions, price, vat, parseTiers, tierPrice, parseScale, scaleQty, samePlu };
 });

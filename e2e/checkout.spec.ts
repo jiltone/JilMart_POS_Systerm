@@ -14,7 +14,7 @@ test.beforeAll(async ({ request }) => {
     name: 'Coke B2G1', type: 'multibuy', scope: 'products', product_ids: [ids['2001001004']], buy_qty: 2, get_qty: 1 } });
   const carrot = products.find((p: { barcode: string }) => p.barcode === '7001001001');
   await request.put(`/api/products/${carrot.id}`, { headers: auth(admin), data: { ...carrot, plu: '123' } });
-  const cust = await (await request.post('/api/customers', { headers: auth(admin), data: { name: 'Kamala Silva', phone: '0719876543' } })).json();
+  const cust = await (await request.post('/api/customers', { headers: auth(admin), data: { name: 'Kamala Silva', phone: '0719876543', consent: true } })).json();
   await request.post(`/api/customers/${cust.id}/points`, { headers: auth(admin), data: { change: 300, reason: 'e2e' } });
 });
 

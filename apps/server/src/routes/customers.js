@@ -107,6 +107,7 @@ router.post('/:id/remind', requireRole('supervisor'), async (req, res) => {
   const c = db.prepare('SELECT * FROM customers WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Customer not found' });
   if (!(c.credit_balance > 0.005)) return res.status(400).json({ error: `${c.name} doesn't owe anything` });
+  if (c.sms_opt_out) return res.status(400).json({ error: `${c.name} asked not to get SMS — remind them in person` });
   const notify = require('../lib/notify');
   const store = db.prepare("SELECT value FROM settings WHERE key='store_name'").get()?.value || 'JilMart';
   const a = credit.account(c);
@@ -126,10 +127,15 @@ router.post('/', (req, res) => {
   const phone = normPhone(req.body.phone);
   if (!name) return res.status(400).json({ error: 'Enter the customer name' });
   if (!/^0\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a 10-digit phone number, e.g. 0771234567' });
+  // PDPA: the customer must agree before we keep their details
+  if (req.body.consent !== true && req.body.consent !== 1 && req.body.consent !== '1')
+    return res.status(400).json({ error: 'Ask the customer if we may keep their name and phone number, and tick the box' });
   try {
-    const r = db.prepare('INSERT INTO customers (name,phone,email,notes) VALUES (?,?,?,?)')
-      .run(name.slice(0, 80), phone, String(req.body.email || '').slice(0, 120), String(req.body.notes || '').slice(0, 200));
-    audit(req, 'CUSTOMER_CREATE', 'customer', r.lastInsertRowid, { name, phone });
+    const r = db.prepare(`INSERT INTO customers (name,phone,email,notes,consent_at,consent_by,marketing_ok)
+                          VALUES (?,?,?,?,CURRENT_TIMESTAMP,?,?)`)
+      .run(name.slice(0, 80), phone, String(req.body.email || '').slice(0, 120), String(req.body.notes || '').slice(0, 200),
+           req.user.id, Number(req.body.marketing_ok) ? 1 : 0);
+    audit(req, 'CUSTOMER_CREATE', 'customer', r.lastInsertRowid, { name, phone, consent: true, marketing_ok: Number(req.body.marketing_ok) ? 1 : 0 });
     res.status(201).json(db.prepare('SELECT * FROM customers WHERE id=?').get(r.lastInsertRowid));
   } catch (e) {
     if (e.message.includes('UNIQUE')) {
@@ -143,6 +149,7 @@ router.post('/', (req, res) => {
 router.put('/:id', requireRole('supervisor'), (req, res) => {
   const c = db.prepare('SELECT * FROM customers WHERE id=?').get(req.params.id);
   if (!c) return res.status(404).json({ error: 'Customer not found' });
+  if (c.erased_at) return res.status(400).json({ error: "This customer's details were erased" });
   const phone = req.body.phone != null ? normPhone(req.body.phone) : c.phone;
   if (!/^0\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a 10-digit phone number' });
   try {
@@ -155,6 +162,15 @@ router.put('/:id', requireRole('supervisor'), (req, res) => {
       String(req.body.email ?? c.email).slice(0, 120), String(req.body.notes ?? c.notes).slice(0, 200),
       req.body.is_active == null ? c.is_active : (Number(req.body.is_active) ? 1 : 0), limit, days, c.id);
     if (limit !== c.credit_limit) audit(req, 'CREDIT_LIMIT', 'customer', c.id, { name: c.name, from: c.credit_limit, to: limit });
+    // PDPA choices; each change is logged
+    const flag = (k) => (req.body[k] == null ? c[k] : (Number(req.body[k]) ? 1 : 0));
+    const mk = flag('marketing_ok'), out = flag('sms_opt_out');
+    const consentNow = !c.consent_at && (req.body.consent === true || req.body.consent === 1 || req.body.consent === '1');
+    db.prepare(`UPDATE customers SET marketing_ok=?, sms_opt_out=?,
+        consent_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE consent_at END, consent_by=CASE WHEN ? THEN ? ELSE consent_by END WHERE id=?`)
+      .run(out ? 0 : mk, out, consentNow ? 1 : 0, consentNow ? 1 : 0, req.user.id, c.id);
+    if (mk !== c.marketing_ok || out !== c.sms_opt_out || consentNow)
+      audit(req, 'CUSTOMER_PRIVACY', 'customer', c.id, { name: c.name, marketing_ok: out ? 0 : mk, sms_opt_out: out, consent_recorded: consentNow || undefined });
   } catch (e) {
     if (e.message.includes('UNIQUE')) return res.status(409).json({ error: 'Another customer has that phone number' });
     throw e;
@@ -164,6 +180,45 @@ router.put('/:id', requireRole('supervisor'), (req, res) => {
 });
 
 // Manual points correction (e.g. goodwill, fixing a mistake) — always logged
+// PDPA: everything we hold about one customer (a copy for them, on request)
+router.get('/:id/export', requireRole('supervisor'), (req, res) => {
+  const c = db.prepare('SELECT * FROM customers WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  const by = id => (id ? db.prepare('SELECT name FROM cashiers WHERE id=?').get(id)?.name || null : null);
+  const out = {
+    exported_at: new Date().toISOString(),
+    shop: db.prepare("SELECT value FROM settings WHERE key='store_name'").get()?.value || 'JilMart Supermarket',
+    customer: { name: c.name, phone: c.phone, email: c.email || null, notes: c.notes || null, joined: c.created_at,
+      consent_recorded: c.consent_at, consent_recorded_by: by(c.consent_by), offers_by_sms: !!c.marketing_ok, no_sms: !!c.sms_opt_out,
+      loyalty_points: c.points, total_spent: c.total_spent, visits: c.visits, last_visit: c.last_visit,
+      credit_limit: c.credit_limit, amount_owed: c.credit_balance },
+    purchases: db.prepare(`SELECT receipt_number, created_at, total_amount, payment_method, points_earned, points_redeemed, status
+        FROM transactions WHERE customer_id=? ORDER BY id`).all(c.id),
+    account: db.prepare('SELECT created_at, kind, amount, balance_after, method, note FROM credit_ledger WHERE customer_id=? ORDER BY id').all(c.id),
+    messages_sent: db.prepare(`SELECT created_at, channel, kind, status, message FROM message_log WHERE to_number IN (?,?) ORDER BY id`).all(c.phone, '94' + c.phone.slice(1)),
+  };
+  audit(req, 'CUSTOMER_EXPORT', 'customer', c.id, { name: c.name });
+  res.json(out);
+});
+
+// PDPA: erase a customer's personal data. Sales stay (the law needs the
+// records) but no longer point to a person. Not while they owe money.
+router.post('/:id/erase', requireRole('admin'), (req, res) => {
+  const c = db.prepare('SELECT * FROM customers WHERE id=?').get(req.params.id);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  if (c.erased_at) return res.status(409).json({ error: 'Already erased' });
+  if (c.credit_balance > 0.005) return res.status(400).json({ error: `${c.name} still owes LKR ${c.credit_balance.toFixed(2)} — settle the account first` });
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'Enter the reason (e.g. the customer asked)' });
+  db.transaction(() => {
+    db.prepare(`UPDATE customers SET name=?, phone=?, email='', notes='', is_active=0, marketing_ok=0, sms_opt_out=1,
+        points=0, erased_at=CURRENT_TIMESTAMP WHERE id=?`).run(`Erased customer #${c.id}`, `ERASED-${c.id}`, c.id);
+    db.prepare("UPDATE message_log SET to_number=?, message='[erased]' WHERE to_number IN (?,?)").run(`ERASED-${c.id}`, c.phone, '94' + c.phone.slice(1));
+  })();
+  audit(req, 'CUSTOMER_ERASE', 'customer', c.id, { reason });   // the log keeps no name or phone
+  res.json({ success: true });
+});
+
 router.post('/:id/points', requireRole('supervisor'), (req, res) => {
   const change = Math.trunc(Number(req.body.change));
   const reason = String(req.body.reason || '').trim();

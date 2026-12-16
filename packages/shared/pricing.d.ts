@@ -71,6 +71,8 @@ export function applyPromotions(lines: PriceLineInput[], promos: Promotion[], no
   { promo_discount: number; promo_name: string | null }[];
 export function price(input: { lines: PriceLineInput[]; promos?: Promotion[]; globalPct?: number; now?: Date }): PriceResult;
 export function parseTiers(t: unknown): PriceTier[];
+/** VAT inside a VAT-inclusive total, counting only lines that carry VAT */
+export function vat(lines: { net: number; vat_exempt?: boolean | number | null }[], total: number, rate: number): { taxable: number; tax: number };
 export function tierPrice(price: number, qty: number, tiers: unknown): { price: number; min_qty: number | null };
 export function parseScale(code: string, cfg?: ScaleSettings): ScaleLabel | null;
 export function scaleQty(parsed: ScaleLabel | null, unitPrice: number): number;

@@ -1,6 +1,6 @@
 {
   "name": "@jilmart/desktop",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "private": true,
   "description": "JilMart POS for Windows: shop server + till in one app",
   "scripts": {

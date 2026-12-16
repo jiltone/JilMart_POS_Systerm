@@ -9,12 +9,13 @@ import { Modal } from '../components/Modal';
 import { dateText, money, timeText } from '../lib/format';
 import { usePos } from '../store/pos';
 import { toast } from '../store/ui';
-import { DataTable, PageHeader, Pill, Stat, Tabs, downloadCsv, errText, esc, printPage, todayIso, useServerEvents } from './common';
+import { DataTable, PageHeader, Pill, Stat, Tabs, downloadCsv, errText, esc, printPage, todayIso, useCan, useServerEvents } from './common';
 
 interface CustomerRow {
   id: number; name: string; phone: string; email: string | null; notes: string | null; is_active: number;
   points: number; visits: number; total_spent: number; last_visit: string | null; created_at: string;
   credit_limit: number; credit_balance: number; credit_days: number; account?: CreditAccount;
+  consent_at?: string | null; marketing_ok?: number; sms_opt_out?: number; erased_at?: string | null;
 }
 interface Recent { receipt_number: string; created_at: string; total_amount: number; credit_amount: number; points_earned: number; points_redeemed: number; status: string }
 interface Overview { total_owed: number; customers_owing: number; overdue_count: number; overdue_total: number; credit_customers: number }
@@ -93,6 +94,9 @@ export function Customers() {
 
 function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): void; onSaved(): void }) {
   const [f, setF] = useState({ name: '', phone: '', email: '', notes: '', active: '1', limit: '0', days: '30' });
+  const [priv, setPriv] = useState({ consent: false, offers: false, noSms: false });
+  const isAdmin = useCan('admin');
+  const notice = usePos(s => s.settings.privacy_notice);
   const [cust, setCust] = useState<CustomerRow | null>(null);
   const [recent, setRecent] = useState<Recent[] | null>(null);
   const [ledger, setLedger] = useState<LedgerRow[] | null>(null);
@@ -111,6 +115,7 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
       setCust(c);
       setF({ name: c.name, phone: c.phone, email: c.email || '', notes: c.notes || '', active: String(c.is_active),
              limit: String(c.credit_limit || 0), days: String(c.credit_days || 30) });
+      setPriv({ consent: !!c.consent_at, offers: !!c.marketing_ok, noSms: !!c.sms_opt_out });
       setRecent(c.recent);
       const l = await get<{ rows: LedgerRow[] }>(`/api/customers/${id}/ledger`);
       setLedger(l.rows.slice(-50).reverse());
@@ -122,13 +127,15 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
     const limit = Number(f.limit), days = Number(f.days);
     if (!(limit >= 0)) { toast('The credit limit cannot be negative', 'warning'); return; }
     if (!(days >= 1 && days <= 365)) { toast('Pay within must be 1–365 days', 'warning'); return; }
+    if (!priv.consent && !id) { toast('Ask the customer if we may keep their details, then tick the box', 'warning'); return; }
     const body = { name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), notes: f.notes.trim(), is_active: Number(f.active),
-                   credit_limit: limit, credit_days: days };
+                   credit_limit: limit, credit_days: days,
+                   consent: priv.consent, marketing_ok: priv.offers && !priv.noSms ? 1 : 0, sms_opt_out: priv.noSms ? 1 : 0 };
     try {
       if (id) await put(`/api/customers/${id}`, body);
       else {
         const c = await post<{ id: number }>('/api/customers', body);
-        if (limit > 0 || days !== 30) await put(`/api/customers/${c.id}`, { credit_limit: limit, credit_days: days });
+        if (limit > 0 || days !== 30 || priv.noSms) await put(`/api/customers/${c.id}`, { credit_limit: limit, credit_days: days, sms_opt_out: priv.noSms ? 1 : 0 });
       }
       toast('Customer saved');
       onSaved();
@@ -153,6 +160,27 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
     catch (e) { toast(errText(e), 'error', 6000); }
   }
 
+  async function exportData() {
+    if (!cust) return;
+    try {
+      const data = await get<unknown>(`/api/customers/${cust.id}/export`);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `customer-data-${cust.phone}-${todayIso()}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      toast('Data file saved — give it to the customer');
+    } catch (e) { toast(errText(e), 'error'); }
+  }
+  async function erase() {
+    if (!cust) return;
+    const why = window.prompt(`Erase ${cust.name}'s name, phone and points for good? Their sales stay, without their name.\n\nReason:`, 'Customer asked');
+    if (!why?.trim()) return;
+    try { await post(`/api/customers/${cust.id}/erase`, { reason: why.trim() }); toast('Personal data erased'); onSaved(); onClose(); }
+    catch (e) { toast(errText(e), 'error', 6000); }
+  }
+
   const a = cust?.account;
   return (
     <>
@@ -171,6 +199,23 @@ function CustomerForm({ id, onClose, onSaved }: { id: number | null; onClose(): 
           <label className="field">Pay within (days)<input type="number" min="1" max="365" value={f.days} onChange={set('days')} />
             <small className="muted">After this the balance shows as overdue.</small></label>
         </div>
+
+        <fieldset className="tiers privacy">
+          <legend>🔒 Privacy (PDPA)</legend>
+          {notice && !id && <p className="muted small">{notice}</p>}
+          {id && cust?.consent_at
+            ? <p className="small">✅ Agreed we keep their details on {dateText(cust.consent_at)}</p>
+            : <label className="check"><input type="checkbox" checked={priv.consent} onChange={e => setPriv({ ...priv, consent: e.target.checked })} />
+              {id ? <>Agreement <strong>not recorded yet</strong> — tick when the customer agrees we keep their details</> : 'The customer agrees we keep their name and phone number *'}</label>}
+          <label className="check"><input type="checkbox" checked={priv.offers && !priv.noSms} disabled={priv.noSms}
+            onChange={e => setPriv({ ...priv, offers: e.target.checked })} /> OK to send them offers by SMS</label>
+          <label className="check"><input type="checkbox" checked={priv.noSms} onChange={e => setPriv({ ...priv, noSms: e.target.checked })} />
+            No SMS at all (no receipts, offers or reminders by SMS)</label>
+          {id && cust && <div className="row-inputs">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportData()}>📄 Copy of their data</button>
+            {isAdmin && <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => void erase()}>🗑 Erase personal data</button>}
+          </div>}
+        </fieldset>
 
         {id && cust && a && <>
           <h3 className="section-title">📒 Credit account</h3>

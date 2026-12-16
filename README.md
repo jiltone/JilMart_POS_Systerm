@@ -146,6 +146,27 @@ A high-performance, full-featured **Point of Sale system** built for JilMart Sup
   (shown in the Suppliers list); print a **goods return note** for the supplier to sign
 - When the credit note, refund or replacement comes, **Mark settled** with its number
 
+### 🏛 IRD Tax Invoices (VAT)
+- Settings → Store: VAT rate, the shop's **9-digit TIN** and a **branch code**
+- Products can be **VAT exempt**; VAT is only worked out on the items that carry it (also offline)
+- A till receipt is **not** a tax invoice (it shows the total including VAT). When a buyer asks — a VAT-registered
+  business or a government office — press **🧾 Tax invoice** on the receipt, in Returns & reprint (F8), or on a
+  bill in Reports. It has everything Gazette 2481/22 asks for: **TAX INVOICE** in bold, the shop's and the buyer's
+  TIN, name and address, the serial number **YYMMM_BRANCH_N** (e.g. `26DEC_MAIN_15`), invoice and supply dates
+  (MM/DD/YYYY), the items that carry VAT, value without VAT, VAT and total. Prints on A4 or the receipt printer;
+  asking again prints a copy with the same number
+- Reports → **🏛 Tax invoices**: each month's invoices with totals and CSV, next to the VAT on all sales
+- Check the format with your accountant: the IRD rules for tax invoices became mandatory on 1 October 2026
+
+### 🔒 Customer Privacy (PDPA 2022)
+- A new customer is only saved after they **agree** we keep their name and phone (the till and back office show
+  the shop's privacy notice — Settings → Store → Customer privacy)
+- Separate choices: **offers by SMS** (off unless they say yes) and **no SMS at all**; automatic SMS receipts end
+  with "Stop SMS: tell us at the counter", and reminders are not sent to customers who said no
+- **📄 Copy of their data** (supervisors): everything held about the customer as a file to give them
+- **🗑 Erase personal data** (admin): name, phone and points removed; their sales stay without their name.
+  Not while they owe money. Every change is in the audit log
+
 ### 🕒 Staff Attendance (optional — off by default)
 - Turn it on in **Settings → Store → Staff attendance**. Shops that don't want it never see it
 - Staff tap **🕒 Clock in / out** on the login screen, pick their name and type their PIN (the same tap clocks
@@ -552,6 +573,9 @@ discount is flagged in the audit log.
 | `POST` | `/api/purchasing/returns/:id/credited` | The supplier settled the return (`credit_note`) |
 | `POST` | `/api/vouchers` | Sell or give a gift voucher (`amount`, `method` CASH/CARD/MOBILE/FREE) |
 | `GET` | `/api/vouchers/check/:code` | Balance and whether it can be used |
+| `POST` | `/api/tax-invoices/sale/:id` · `GET /api/tax-invoices/sale/:id` | Make (or get a copy of) a sale's tax invoice (`buyer_name`, `buyer_address`, `buyer_tin` or `no_tin`) |
+| `GET` | `/api/tax-invoices?month=YYYY-MM` · `/api/tax-invoices/:id` | A month's tax invoices with totals (supervisor) · one invoice |
+| `GET` | `/api/customers/:id/export` · `POST /api/customers/:id/erase` | PDPA: copy of a customer's data (supervisor) · erase it (admin, `reason`) |
 | `GET` | `/api/auth/options` | Public: whether the login screen shows the attendance clock |
 | `POST` | `/api/auth/clock` | Public: clock in / out with `cashier_id` + `pin` (403 while attendance is off) |
 | `GET` | `/api/attendance?from=&to=&cashier_id=` · `/api/attendance/me` | Hours, records, who is in now (supervisor) · my status |

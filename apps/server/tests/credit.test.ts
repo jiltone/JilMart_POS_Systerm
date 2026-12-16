@@ -35,7 +35,7 @@ beforeAll(async () => {
     await s.api('POST', `/api/inventory/adjust`, { product_id: any.id, change: 100, reason: 'test stock' }, admin);
     p = { id: any.id, retail_price: 200 };
   }
-  cust = (await s.api('POST', '/api/customers', { name: 'Book Customer', phone: '0771112233' }, john)).body;
+  cust = (await s.api('POST', '/api/customers', { name: 'Book Customer', phone: '0771112233', consent: true }, john)).body;
 });
 afterAll(async () => { await s?.stop(); gateway.close(); });
 

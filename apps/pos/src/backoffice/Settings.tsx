@@ -67,6 +67,7 @@ function StoreTab({ s, save }: { s: SettingsMap; save: Save }) {
     loyalty_enabled: '1', loyalty_points_per_100: '1', loyalty_point_value: '1', loyalty_min_redeem: '100',
     scale_prefix: '20', scale_plu_digits: '5', scale_value: 'weight', scale_price_decimals: '0', expiry_warning_days: '30',
     voucher_valid_days: '365', label_layout: '3x8', attendance_enabled: '0', attendance_max_hours: '14',
+    tin: '', invoice_branch_code: 'MAIN', privacy_notice: '', sms_optout_line: '1',
   });
   const per = Number(f.loyalty_points_per_100) || 0, val = Number(f.loyalty_point_value) || 0;
   const pts = Math.floor(5000 * per / 100);
@@ -82,6 +83,8 @@ function StoreTab({ s, save }: { s: SettingsMap; save: Save }) {
           <Field label="Currency"><input {...bind('currency')} maxLength={5} /></Field>
           <Field label="VAT rate (%)" hint="Prices include VAT. 0 if not VAT registered (standard rate 18%)."><input type="number" min="0" max="100" step="0.01" {...bind('tax_rate')} /></Field>
           <Field label="VAT registration no." wide><input {...bind('vat_number')} /></Field>
+          <Field label="TIN (9 digits)" hint="Taxpayer Identification Number — printed on tax invoices."><input {...bind('tin')} inputMode="numeric" maxLength={9} /></Field>
+          <Field label="Tax invoice branch code" hint="The middle part of the invoice number, e.g. 26DEC_MAIN_15. Letters and numbers."><input {...bind('invoice_branch_code')} maxLength={15} /></Field>
         </div>
       </Card>
       <Card title="Till rules">
@@ -100,6 +103,14 @@ function StoreTab({ s, save }: { s: SettingsMap; save: Save }) {
         </div>
         <p className="muted small">Example: a LKR 5,000 bill earns {pts} points (worth LKR {(pts * val).toFixed(2)}, {(per * val).toFixed(2)}% back).
           Customers can spend points once they have {Number(f.loyalty_min_redeem) || 0}.</p>
+      </Card>
+      <Card title="Customer privacy (PDPA)">
+        <Field label="What customers are told when they sign up" wide>
+          <textarea rows={3} {...bind('privacy_notice')} maxLength={400} aria-label="Privacy notice" /></Field>
+        <Field label="Automatic SMS receipts"><select {...bind('sms_optout_line')}>
+          <option value="1">End with "Stop SMS: tell us at the counter"</option><option value="0">No stop line</option></select></Field>
+        <p className="muted small">New customers can only be saved after they agree. Each customer can say no to offers, or to all SMS.
+          A supervisor can give a customer a copy of their data; the admin can erase it (their sales stay, without their name).</p>
       </Card>
       <Card title="Staff attendance (optional)">
         <div className="grid-2">
@@ -418,6 +429,7 @@ const AUDIT: Record<string, string> = {
   DRAWER_OPEN: '💵 Drawer opened (no sale)', OFFLINE_SALE_SYNCED: '📴 Offline sale uploaded', PACK_CREATE: '📦 Pack barcode added',
   PACK_DELETE: '📦 Pack barcode removed', POINTS_ADJUST: '⭐ Points changed', CREDIT_PAYMENT: '📒 Account payment', CREDIT_ADJUST: '📒 Account adjusted', CREDIT_LIMIT: '📒 Credit limit changed', CREDIT_OVER_LIMIT: '📒 Over credit limit (approved)', CREDIT_REMINDER: '📒 Reminder SMS sent', PO_CANCELLED: '🚚 Order cancelled', PO_CREATE: '🚚 Order created',
   SUPPLIER_RETURN: '↩ Goods returned to supplier', SUPPLIER_RETURN_CREDITED: '↩ Supplier return settled',
+  TAX_INVOICE: '🏛 Tax invoice made', CUSTOMER_PRIVACY: '🔒 Customer privacy choices changed', CUSTOMER_EXPORT: '🔒 Customer data copied', CUSTOMER_ERASE: '🔒 Customer data erased',
   ATTENDANCE_ADD: '🕒 Attendance added by hand', ATTENDANCE_EDIT: '🕒 Attendance fixed', ATTENDANCE_DELETE: '🕒 Attendance deleted', CLOCK_FAILED: '🕒 Clock-in: wrong PIN',
   VOUCHER_ISSUE: '🎁 Gift voucher made', VOUCHER_CANCEL: '🎁 Gift voucher cancelled',
   PO_ORDERED: '🚚 Order sent', PO_RECEIVED: '🚚 Goods received', PROMO_CREATE: '🏷️ Promotion added', PROMO_DELETE: '🏷️ Promotion deleted',

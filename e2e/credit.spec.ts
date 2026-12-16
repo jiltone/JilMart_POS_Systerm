@@ -13,7 +13,7 @@ test.beforeAll(async ({ request }) => {
   const p = products.find((x: { is_weighed: number; stock_quantity: number; retail_price: number; barcode: string }) =>
     !x.is_weighed && x.stock_quantity > 20 && x.retail_price >= 100 && x.barcode !== '2001001004');
   barcode = p.barcode;
-  const c = await (await request.post('/api/customers', { headers: auth(admin), data: { name: 'Sunil Fernando', phone: '0777000999' } })).json();
+  const c = await (await request.post('/api/customers', { headers: auth(admin), data: { name: 'Sunil Fernando', phone: '0777000999', consent: true } })).json();
   custId = c.id;
   await request.put(`/api/customers/${custId}`, { headers: auth(admin), data: { credit_limit: 5000, credit_days: 30 } });
   // What he already owed in the paper book

@@ -237,8 +237,8 @@ router.post('/', (req, res) => {
     if (!offline && voucher_amount > r2(voucher.balance)) throw fail(400, `The voucher only has ${r2(voucher.balance).toFixed(2)} left`);
   }
 
-  const rate = Number(cfg.tax_rate) || 0;           // prices include VAT
-  const tax  = rate > 0 ? r2(total * rate / (100 + rate)) : 0;
+  const rate = Number(cfg.tax_rate) || 0;           // prices include VAT; exempt items carry none
+  const { taxable, tax } = Pricing.vat(lines.map(l => ({ net: l.net, vat_exempt: l.product.vat_exempt })), total, rate);
 
   const id = db.transaction(() => {
     // Stock check inside the DB transaction so two tills can't oversell
@@ -257,8 +257,8 @@ router.post('/', (req, res) => {
       (receipt_number,subtotal,discount_applied,total_amount,tax_amount,payment_method,
        cash_given,change_given,card_amount,mobile_amount,cashier_id,shift_id,client_ref,notes,
        is_offline,offline_receipt,till,customer_id,points_earned,points_redeemed,points_value,promo_savings,
-       receipt_token,payment_ref,card_last4,credit_amount,voucher_amount,voucher_id,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
+       receipt_token,payment_ref,card_last4,credit_amount,voucher_amount,voucher_id,tax_rate,taxable_amount,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))`
     ).run(nextNumber('transactions', 'receipt_number', 'RCP'), subtotal, globalDisc, total, tax,
           b.payment_method, cash_given, change_given, card_amount, mobile_amount,
           cashierId, shift?.id ?? null, b.client_ref ? String(b.client_ref) : null,
@@ -269,16 +269,17 @@ router.post('/', (req, res) => {
           crypto.randomBytes(12).toString('hex'),
           b.payment_ref ? String(b.payment_ref).trim().slice(0, 40) || null : null,
           /^\d{4}$/.test(String(b.card_last4 || '')) ? String(b.card_last4) : null,
-          credit_amount, voucher_amount, voucher?.id ?? null,
+          credit_amount, voucher_amount, voucher?.id ?? null, rate, taxable,
           offline ? offlineTime(b.created_at) : null);
 
     const insItem = db.prepare(`INSERT INTO transaction_items
-      (transaction_id,product_id,quantity,price_at_sale,discount_amount,description,pack_id,units_per,promo_discount,promo_name,list_price)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+      (transaction_id,product_id,quantity,price_at_sale,discount_amount,description,pack_id,units_per,promo_discount,promo_name,list_price,vat_exempt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
     const decStock = db.prepare('UPDATE products SET stock_quantity=ROUND(stock_quantity-?,3) WHERE id=?');
     for (const l of lines) {
       insItem.run(txn.lastInsertRowid, l.product.id, l.qty, l.unit_price, l.discount, l.description,
-                  l.pack?.id ?? null, l.unitsPer, l.promo_discount, l.promo_name, l.tier_min ? l.price : null);
+                  l.pack?.id ?? null, l.unitsPer, l.promo_discount, l.promo_name, l.tier_min ? l.price : null,
+                  l.product.vat_exempt ? 1 : 0);
       if (l.product.track_stock) {
         decStock.run(r3(l.qty * l.unitsPer), l.product.id);
         consumeBatches(l.product.id, l.qty * l.unitsPer);

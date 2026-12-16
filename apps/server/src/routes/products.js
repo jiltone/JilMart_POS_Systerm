@@ -16,7 +16,7 @@ function scaleSettings() {
 function extraFields(b) {
   const plu = b.plu == null || b.plu === '' ? null : String(b.plu).trim();
   if (plu != null && !/^\d{1,6}$/.test(plu)) throw { status: 400, error: 'PLU must be 1–6 digits' };
-  return { is_weighed: b.is_weighed ? 1 : 0, plu, supplier_id: b.supplier_id ? Number(b.supplier_id) : null };
+  return { is_weighed: b.is_weighed ? 1 : 0, plu, supplier_id: b.supplier_id ? Number(b.supplier_id) : null, vat_exempt: Number(b.vat_exempt) ? 1 : 0 };
 }
 
 // Wholesale prices: [{min_qty, price}] — each cheaper than the normal price, quantities different
@@ -151,10 +151,10 @@ router.post('/', requireRole('supervisor'), (req, res) => {
   const tiers = tiersField(req.body, retail_price);
   try {
     const r = db.prepare(`INSERT INTO products
-      (barcode,name,category,cost_price,retail_price,stock_quantity,low_stock_threshold,unit,is_weighed,plu,supplier_id,price_tiers,price_changed_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`
+      (barcode,name,category,cost_price,retail_price,stock_quantity,low_stock_threshold,unit,is_weighed,plu,supplier_id,price_tiers,vat_exempt,price_changed_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`
     ).run(barcode, name, category||'General', cost_price, retail_price,
-          stock_quantity||0, low_stock_threshold||10, unit||'pcs', x.is_weighed, x.plu, x.supplier_id, tiers);
+          stock_quantity||0, low_stock_threshold||10, unit||'pcs', x.is_weighed, x.plu, x.supplier_id, tiers, x.vat_exempt);
     audit(req, 'PRODUCT_CREATE', 'product', r.lastInsertRowid, { barcode, name, retail_price, stock_quantity });
     emit('catalog', { id: r.lastInsertRowid });
     res.status(201).json(db.prepare('SELECT * FROM products WHERE id=?').get(r.lastInsertRowid));
@@ -170,22 +170,23 @@ router.put('/:id', requireRole('supervisor'), (req, res) => {
   if (!before) return res.status(404).json({ error: 'Product not found' });
   const bad = badNumbers(req.body);
   if (bad) return res.status(400).json({ error: bad });
-  const x = extraFields({ is_weighed: before.is_weighed, plu: before.plu, supplier_id: before.supplier_id, ...req.body });
+  const x = extraFields({ is_weighed: before.is_weighed, plu: before.plu, supplier_id: before.supplier_id, vat_exempt: before.vat_exempt, ...req.body });
   const tiers = 'price_tiers' in req.body ? tiersField(req.body, retail_price) : before.price_tiers;
   // A new price (or wholesale price) means the shelf label needs reprinting
   const priceChanged = Number(before.retail_price) !== Number(retail_price) || (before.price_tiers || null) !== tiers;
   try {
     db.prepare(`UPDATE products SET
       name=?,category=?,cost_price=?,retail_price=?,stock_quantity=?,
-      low_stock_threshold=?,unit=?,is_weighed=?,plu=?,supplier_id=?,price_tiers=?,
+      low_stock_threshold=?,unit=?,is_weighed=?,plu=?,supplier_id=?,price_tiers=?,vat_exempt=?,
       price_changed_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE price_changed_at END,
       updated_at=CURRENT_TIMESTAMP WHERE id=?`
     ).run(name, category, cost_price, retail_price, stock_quantity, low_stock_threshold, unit,
-          x.is_weighed, x.plu, x.supplier_id, tiers, priceChanged ? 1 : 0, req.params.id);
+          x.is_weighed, x.plu, x.supplier_id, tiers, x.vat_exempt, priceChanged ? 1 : 0, req.params.id);
     const changes = {};
     for (const k of ['name', 'cost_price', 'retail_price', 'stock_quantity'])
       if (String(before[k]) !== String(req.body[k])) changes[k] = { from: before[k], to: req.body[k] };
     if ((before.price_tiers || null) !== tiers) changes.price_tiers = { from: before.price_tiers, to: tiers };
+    if (Number(before.vat_exempt) !== x.vat_exempt) changes.vat_exempt = { from: before.vat_exempt, to: x.vat_exempt };
     if (Object.keys(changes).length) audit(req, 'PRODUCT_UPDATE', 'product', before.id, changes);
     emit('catalog', { id: before.id });
     res.json(db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id));

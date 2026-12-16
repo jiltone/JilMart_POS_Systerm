@@ -292,9 +292,9 @@ body.cd-body { background: #0b1220; overflow: hidden; }
 
 /* Wholesale prices, shelf labels, supplier returns, gift vouchers */
 .w-100 { width: 100px; }
-.pick-list { list-style: none; margin: 4px 0 10px; padding: 0; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; max-height: 240px; overflow: auto; }
-.pick-list li button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: none; border: 0; border-bottom: 1px solid var(--border, #e2e8f0); cursor: pointer; color: inherit; font: inherit; }
-.pick-list li button:hover { background: var(--hover, rgba(37, 99, 235, .08)); }
+ul.pick-list { list-style: none; margin: 4px 0 10px; padding: 0; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; max-height: 240px; overflow: auto; }
+ul.pick-list li button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: none; border: 0; border-bottom: 1px solid var(--border, #e2e8f0); cursor: pointer; color: inherit; font: inherit; }
+ul.pick-list li button:hover { background: var(--hover, rgba(37, 99, 235, .08)); }
 fieldset.tiers { border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 8px 12px 12px; margin-top: 12px; }
 fieldset.tiers legend { font-weight: 600; padding: 0 4px; }
 .tier-save { align-self: center; min-width: 70px; }

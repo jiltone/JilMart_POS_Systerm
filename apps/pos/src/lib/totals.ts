@@ -18,6 +18,7 @@ export interface CartLine {
   item_discount: number;       // %
   stock?: number;              // units in stock when added (for warnings)
   tiers?: string | null;       // wholesale prices of the product
+  vat_exempt?: boolean;        // no VAT on this item
 }
 
 export interface CartTotals {
